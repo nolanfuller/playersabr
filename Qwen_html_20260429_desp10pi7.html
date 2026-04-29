@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PlayerSABR — Hitter Evaluation Model</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --primary: #0ea5e9; --accent: #22d3ee; --bg: #0a0a0a;
+  --card: #1a1a1a; --text: #f1f5f9; --muted: #64748b; --border: #334155;
+  --g-elite: #67e8f9; --g-star: #22d3ee; --g-above: #60a5fa;
+  --g-solid: #94a3b8; --g-avg: #64748b; --g-below: #f87171;
+}
+* { box-sizing: border-box; margin:0; padding:0; }
+body { background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif; min-height: 100vh; }
+
+/* Page Toggling */
+.page { display: none; opacity: 0; animation: fadeIn 0.3s ease forwards; }
+.page.active { display: block; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+nav {
+  position: sticky; top: 0; z-index: 200; height: 76px;
+  background: rgba(10,10,10,0.97); backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; padding: 0 32px;
+}
+.nav-brand { font-family: 'Space Grotesk', sans-serif; font-size: 29px; font-weight: 700; letter-spacing: -1.2px; }
+.nav-brand .accent { background: linear-gradient(90deg, var(--primary), var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.nav-tab {
+  padding: 10px 26px; border-radius: 9999px; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
+  border: 1px solid transparent;
+}
+.nav-tab.active { background: linear-gradient(135deg, var(--primary), #0284c8); color: white; }
+.nav-tab:hover:not(.active) { background: var(--card); color: var(--text); border-color: var(--border); }
+
+/* Calculator Styles */
+.calc-wrap { max-width: 700px; margin: 0 auto; padding: 20px; }
+.calc-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.calc-inputs label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.calc-inputs input {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 14px 16px; color: white; font-size: 16px; font-family: inherit;
+}
+.calc-inputs input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(14,165,233,0.2); }
+.calc-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.calc-btn, .calc-reset {
+  flex: 1; padding: 16px; border-radius: 12px; border: none;
+  font-size: 17px; font-weight: 600; cursor: pointer; transition: all 0.2s;
+}
+.calc-btn { background: linear-gradient(135deg, var(--primary), #0284c8); color: white; }
+.calc-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(14,165,233,0.3); }
+.calc-reset { background: var(--card); color: var(--muted); border: 1px solid var(--border); }
+.calc-reset:hover { background: #252525; color: var(--text); }
+.calc-results { margin-top: 32px; background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 32px; text-align: center; }
+.calc-grade-display { font-family: 'Space Grotesk', sans-serif; font-size: 88px; font-weight: 700; line-height: 1; margin: 12px 0; }
+.calc-tier { font-size: 18px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 24px; }
+.calc-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 24px; text-align: left; }
+.calc-breakdown-item { background: #0f172a; padding: 14px; border-radius: 10px; border: 1px solid var(--border); }
+.calc-breakdown-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.calc-breakdown-value { font-size: 16px; font-weight: 600; }
+.calc-note { margin-top: 20px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.hidden { display: none; }
+
+/* Leaderboard Styles */
+.lb-wrap { max-width: 1280px; margin: 0 auto; padding: 20px; }
+.lb-controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; align-items: center; }
+.lb-search { flex: 1; min-width: 280px; background: var(--card); border: 1px solid var(--border); border-radius: 9999px; padding: 14px 20px; color: white; font-size: 15px; }
+.lb-search::placeholder { color: var(--muted); }
+.lb-filter-group { display: flex; gap: 8px; flex-wrap: wrap; }
+.lb-filter-group button { padding: 10px 22px; border-radius: 9999px; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; font-weight: 500; transition: all 0.2s ease; }
+.lb-filter-group button.active, .lb-filter-group button:hover { background: var(--primary); color: white; border-color: var(--primary); }
+.lb-table-wrap { background: var(--card); border-radius: 18px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 4px 20px rgba(0,0,0,0.3); }
+table { width: 100%; border-collapse: collapse; }
+th { background: #0f172a; padding: 18px 20px; text-align: left; font-size: 12.5px; font-weight: 600; cursor: pointer; user-select: none; transition: background 0.2s; }
+th:hover { background: #1e293b; }
+td { padding: 17px 20px; border-top: 1px solid var(--border); }
+.td-player { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.td-name { font-weight: 600; font-size: 16.8px; }
+.td-team { color: var(--muted); font-size: 13px; }
+.pin { font-size: 21px; width: 28px; transition: transform 0.2s; }
+.pin:hover { transform: scale(1.15); }
+.td-grade { font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 700; min-width: 50px; text-align: right; }
+.gc-elite { color: var(--g-elite); } .gc-star { color: var(--g-star); } .gc-above { color: var(--g-above); }
+.gc-solid { color: var(--g-solid); } .gc-avg { color: var(--g-avg); } .gc-below { color: var(--g-below); }
+tr:hover { background: rgba(255,255,255,0.03); }
+tr[pinned="true"] { background: rgba(14,165,233,0.18) !important; border-left: 3px solid var(--primary); }
+
+@media (max-width: 900px) {
+  .lb-table-wrap { overflow-x: auto; } table { min-width: 800px; }
+  .nav-brand { font-size: 24px; } nav { padding: 0 16px; }
+  .calc-grade-display { font-size: 72px; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-brand"><span class="accent">Player</span>SABR</div>
+  <div>
+    <button class="nav-tab active" onclick="showPage('calc', this)">Calculator</button>
+    <button class="nav-tab" onclick="showPage('lb', this)">Leaderboard</button>
+  </div>
+</nav>
+
+<!-- CALCULATOR -->
+<div id="page-calc" class="page active">
+  <div style="text-align:center; padding:80px 20px 40px;">
+    <div style="font-family:'Playfair Display',serif; font-size: clamp(52px,8vw,88px); font-weight:700; letter-spacing:-2px;">Calculator</div>
+    <p style="color:var(--muted); margin-top:12px;">Input stats to generate a Sabermetric Grade</p>
+  </div>
+  <div class="calc-wrap">
+    <form id="calc-form" onsubmit="calculateGrade(event)">
+      <div class="calc-inputs">
+        <label>xwOBA <input type="number" id="calc-xwoba" step="0.001" min="0" max="1" placeholder="0.320" required></label>
+        <label>OBP <input type="number" id="calc-obp" step="0.001" min="0" max="1" placeholder="0.320" required></label>
+        <label>BB% <input type="number" id="calc-bb" step="0.1" min="0" max="100" placeholder="8.5" required></label>
+        <label>SO% <input type="number" id="calc-so" step="0.1" min="0" max="100" placeholder="22.0" required></label>
+        <label>BABIP <input type="number" id="calc-babip" step="0.001" min="0" max="1" placeholder="0.300" required></label>
+      </div>
+      <div class="calc-actions">
+        <button type="submit" class="calc-btn">Calculate Grade</button>
+        <button type="button" class="calc-reset" onclick="resetCalc()">Reset</button>
+      </div>
+    </form>
+    <div id="calc-results" class="calc-results hidden"></div>
+  </div>
+</div>
+
+<!-- LEADERBOARD -->
+<div id="page-lb" class="page">
+  <div style="text-align:center; padding:80px 20px 40px;">
+    <div style="font-family:'Playfair Display',serif; font-size: clamp(52px,8vw,88px); font-weight:700; letter-spacing:-2px;">Leaderboard</div>
+    <p style="color:var(--muted); margin-top:12px;">Qualified Hitters 2023–2026 • Sabermetric Grade</p>
+    <p style="color:var(--muted); margin-top:8px; font-size:14px; font-style:italic;">These grades are based on overall offensive hitting quality</p>
+  </div>
+  <div class="lb-wrap">
+    <div class="lb-controls">
+      <input type="text" id="lb-search" class="lb-search" placeholder="Search player name..." onkeyup="renderLB()">
+      <div class="lb-filter-group">
+        <button onclick="setYearFilter('all',this)" class="active">All Years</button>
+        <button onclick="setYearFilter('2023',this)">2023</button>
+        <button onclick="setYearFilter('2024',this)">2024</button>
+        <button onclick="setYearFilter('2025',this)">2025</button>
+        <button onclick="setYearFilter('2026',this)">2026</button>
+      </div>
+    </div>
+    <div class="lb-table-wrap">
+      <table>
+        <thead><tr>
+          <th style="width:60px">#</th><th>Player</th>
+          <th onclick="setSort('grade')">Grade <span id="sort-indicator">↓</span></th>
+          <th onclick="setSort('xwoba')">xwOBA</th><th onclick="setSort('obp')">OBP</th>
+          <th onclick="setSort('bb_percent')">BB%</th><th onclick="setSort('k_percent')">SO%</th>
+          <th onclick="setSort('babip')">BABIP</th>
+        </tr></thead>
+        <tbody id="lb-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==================== ALL PLAYERS (TEAMS UPDATED YEAR-BY-YEAR) ====================
+const players = [
+  // 2023
+  {"fullName":"Jonathan India","year":2023,"k_percent":20.6,"bb_percent":9.8,"obp":0.338,"babip":0.281,"xwoba":0.338,"team":"CIN"},
+  {"fullName":"Anthony Santander","year":2023,"k_percent":23.2,"bb_percent":8.4,"obp":0.325,"babip":0.299,"xwoba":0.320,"team":"BAL"},
+  {"fullName":"MJ Melendez","year":2023,"k_percent":28.2,"bb_percent":10.3,"obp":0.316,"babip":0.311,"xwoba":0.326,"team":"KC"},
+  {"fullName":"Ryan McMahon","year":2023,"k_percent":31.6,"bb_percent":10.8,"obp":0.322,"babip":0.326,"xwoba":0.334,"team":"COL"},
+  {"fullName":"TJ Friedl","year":2023,"k_percent":16.2,"bb_percent":8.5,"obp":0.352,"babip":0.308,"xwoba":0.287,"team":"CIN"},
+  {"fullName":"Lane Thomas","year":2023,"k_percent":25.8,"bb_percent":5.3,"obp":0.315,"babip":0.325,"xwoba":0.319,"team":"WSH"},
+  {"fullName":"Bryan De La Cruz","year":2023,"k_percent":22.7,"bb_percent":6.4,"obp":0.304,"babip":0.307,"xwoba":0.330,"team":"MIA"},
+  {"fullName":"Spencer Steer","year":2023,"k_percent":20.9,"bb_percent":10.2,"obp":0.356,"babip":0.318,"xwoba":0.332,"team":"CIN"},
+  {"fullName":"Maikel Garcia","year":2023,"k_percent":22.3,"bb_percent":7.4,"obp":0.323,"babip":0.344,"xwoba":0.320,"team":"KC"},
+  {"fullName":"Trea Turner","year":2023,"k_percent":21.7,"bb_percent":6.5,"obp":0.320,"babip":0.310,"xwoba":0.331,"team":"PHI"},
+  {"fullName":"Alex Bregman","year":2023,"k_percent":12.0,"bb_percent":12.7,"obp":0.363,"babip":0.270,"xwoba":0.353,"team":"HOU"},
+  {"fullName":"Tyler Stephenson","year":2023,"k_percent":26.1,"bb_percent":9.1,"obp":0.317,"babip":0.314,"xwoba":0.314,"team":"CIN"},
+  {"fullName":"Justin Turner","year":2023,"k_percent":17.6,"bb_percent":8.1,"obp":0.345,"babip":0.304,"xwoba":0.338,"team":"BOS"},
+  {"fullName":"Jake Burger","year":2023,"k_percent":27.6,"bb_percent":5.9,"obp":0.309,"babip":0.284,"xwoba":0.359,"team":"MIA"},
+  {"fullName":"Seiya Suzuki","year":2023,"k_percent":22.3,"bb_percent":10.1,"obp":0.357,"babip":0.341,"xwoba":0.357,"team":"CHC"},
+  {"fullName":"Daulton Varsho","year":2023,"k_percent":23.2,"bb_percent":7.7,"obp":0.285,"babip":0.256,"xwoba":0.303,"team":"TOR"},
+  {"fullName":"Marcell Ozuna","year":2023,"k_percent":22.6,"bb_percent":9.6,"obp":0.346,"babip":0.293,"xwoba":0.395,"team":"ATL"},
+  {"fullName":"Lourdes Gurriel Jr.","year":2023,"k_percent":17.4,"bb_percent":5.6,"obp":0.309,"babip":0.282,"xwoba":0.325,"team":"ARI"},
+  {"fullName":"Eugenio Suárez","year":2023,"k_percent":30.8,"bb_percent":10.1,"obp":0.323,"babip":0.314,"xwoba":0.323,"team":"SEA"},
+  {"fullName":"Whit Merrifield","year":2023,"k_percent":17.1,"bb_percent":6.1,"obp":0.318,"babip":0.313,"xwoba":0.278,"team":"TOR"},
+  {"fullName":"Corbin Carroll","year":2023,"k_percent":19.4,"bb_percent":8.8,"obp":0.362,"babip":0.325,"xwoba":0.345,"team":"ARI"},
+  {"fullName":"Enrique Hernández","year":2023,"k_percent":19.1,"bb_percent":6.7,"obp":0.289,"babip":0.273,"xwoba":0.273,"team":"BOS"},
+  {"fullName":"Cal Raleigh","year":2023,"k_percent":27.8,"bb_percent":9.5,"obp":0.306,"babip":0.273,"xwoba":0.329,"team":"SEA"},
+  {"fullName":"Orlando Arcia","year":2023,"k_percent":19.1,"bb_percent":7.3,"obp":0.321,"babip":0.301,"xwoba":0.306,"team":"ATL"},
+  {"fullName":"Xander Bogaerts","year":2023,"k_percent":16.5,"bb_percent":8.4,"obp":0.350,"babip":0.319,"xwoba":0.317,"team":"SD"},
+  {"fullName":"Andrew Vaughn","year":2023,"k_percent":21.0,"bb_percent":5.9,"obp":0.314,"babip":0.299,"xwoba":0.319,"team":"CWS"},
+  {"fullName":"Amed Rosario","year":2023,"k_percent":18.2,"bb_percent":5.3,"obp":0.305,"babip":0.314,"xwoba":0.306,"team":"LAD"},
+  {"fullName":"Jorge Soler","year":2023,"k_percent":24.3,"bb_percent":11.4,"obp":0.341,"babip":0.272,"xwoba":0.375,"team":"MIA"},
+  {"fullName":"Bryson Stott","year":2023,"k_percent":15.6,"bb_percent":6.1,"obp":0.329,"babip":0.312,"xwoba":0.312,"team":"PHI"},
+  {"fullName":"Dominic Smith","year":2023,"k_percent":15.5,"bb_percent":8.0,"obp":0.326,"babip":0.286,"xwoba":0.321,"team":"WSH"},
+  {"fullName":"Bryan Reynolds","year":2023,"k_percent":21.6,"bb_percent":8.3,"obp":0.330,"babip":0.304,"xwoba":0.359,"team":"PIT"},
+  {"fullName":"Zach McKinstry","year":2023,"k_percent":21.8,"bb_percent":8.5,"obp":0.302,"babip":0.284,"xwoba":0.312,"team":"DET"},
+  {"fullName":"Austin Riley","year":2023,"k_percent":24.1,"bb_percent":8.3,"obp":0.345,"babip":0.324,"xwoba":0.366,"team":"ATL"},
+  {"fullName":"Christian Walker","year":2023,"k_percent":19.2,"bb_percent":9.4,"obp":0.333,"babip":0.272,"xwoba":0.340,"team":"ARI"},
+  {"fullName":"Jeremy Peña","year":2023,"k_percent":20.3,"bb_percent":6.8,"obp":0.324,"babip":0.323,"xwoba":0.310,"team":"HOU"},
+  {"fullName":"Ketel Marte","year":2023,"k_percent":16.8,"bb_percent":10.9,"obp":0.358,"babip":0.300,"xwoba":0.342,"team":"ARI"},
+  {"fullName":"Ian Happ","year":2023,"k_percent":22.1,"bb_percent":14.3,"obp":0.360,"babip":0.299,"xwoba":0.349,"team":"CHC"},
+  {"fullName":"Ha-Seong Kim","year":2023,"k_percent":19.8,"bb_percent":12.0,"obp":0.351,"babip":0.306,"xwoba":0.313,"team":"SD"},
+  {"fullName":"Alec Bohm","year":2023,"k_percent":15.4,"bb_percent":6.9,"obp":0.327,"babip":0.296,"xwoba":0.344,"team":"PHI"},
+  {"fullName":"Shohei Ohtani","year":2023,"k_percent":23.9,"bb_percent":15.2,"obp":0.412,"babip":0.342,"xwoba":0.428,"team":"LAA"},
+  {"fullName":"Vladimir Guerrero Jr.","year":2023,"k_percent":14.7,"bb_percent":9.8,"obp":0.345,"babip":0.277,"xwoba":0.380,"team":"TOR"},
+  {"fullName":"Josh Bell","year":2023,"k_percent":21.7,"bb_percent":10.2,"obp":0.325,"babip":0.287,"xwoba":0.343,"team":"CLE"},
+  {"fullName":"Paul Goldschmidt","year":2023,"k_percent":23.4,"bb_percent":12.7,"obp":0.363,"babip":0.327,"xwoba":0.365,"team":"STL"},
+  {"fullName":"Javier Báez","year":2023,"k_percent":22.9,"bb_percent":4.4,"obp":0.267,"babip":0.274,"xwoba":0.281,"team":"DET"},
+  {"fullName":"Gleyber Torres","year":2023,"k_percent":14.6,"bb_percent":10.0,"obp":0.347,"babip":0.288,"xwoba":0.363,"team":"NYY"},
+  {"fullName":"Jeimer Candelario","year":2023,"k_percent":22.0,"bb_percent":9.2,"obp":0.336,"babip":0.292,"xwoba":0.318,"team":"WSH"},
+  {"fullName":"Matt Olson","year":2023,"k_percent":23.2,"bb_percent":14.4,"obp":0.389,"babip":0.302,"xwoba":0.395,"team":"ATL"},
+  {"fullName":"Thairo Estrada","year":2023,"k_percent":22.6,"bb_percent":4.2,"obp":0.315,"babip":0.331,"xwoba":0.293,"team":"SF"},
+  {"fullName":"Yandy Díaz","year":2023,"k_percent":15.7,"bb_percent":10.8,"obp":0.410,"babip":0.367,"xwoba":0.384,"team":"TB"},
+  {"fullName":"Andrés Giménez","year":2023,"k_percent":18.2,"bb_percent":5.2,"obp":0.314,"babip":0.289,"xwoba":0.297,"team":"CLE"},
+  {"fullName":"Brandon Drury","year":2023,"k_percent":26.0,"bb_percent":4.8,"obp":0.306,"babip":0.308,"xwoba":0.317,"team":"CIN"},
+  {"fullName":"Jurickson Profar","year":2023,"k_percent":17.3,"bb_percent":9.6,"obp":0.321,"babip":0.279,"xwoba":0.307,"team":"SD"},
+  {"fullName":"José Ramírez","year":2023,"k_percent":10.6,"bb_percent":10.6,"obp":0.356,"babip":0.285,"xwoba":0.360,"team":"CLE"},
+  {"fullName":"Corey Seager","year":2023,"k_percent":16.4,"bb_percent":9.1,"obp":0.390,"babip":0.340,"xwoba":0.411,"team":"TEX"},
+  {"fullName":"Freddie Freeman","year":2023,"k_percent":16.6,"bb_percent":9.9,"obp":0.410,"babip":0.370,"xwoba":0.406,"team":"LAD"},
+  {"fullName":"Tim Anderson","year":2023,"k_percent":23.3,"bb_percent":5.0,"obp":0.286,"babip":0.323,"xwoba":0.280,"team":"CWS"},
+  {"fullName":"José Abreu","year":2023,"k_percent":21.9,"bb_percent":7.1,"obp":0.296,"babip":0.276,"xwoba":0.315,"team":"HOU"},
+  {"fullName":"Tommy Edman","year":2023,"k_percent":15.9,"bb_percent":6.6,"obp":0.307,"babip":0.275,"xwoba":0.312,"team":"STL"},
+  {"fullName":"CJ Abrams","year":2023,"k_percent":19.2,"bb_percent":5.2,"obp":0.300,"babip":0.279,"xwoba":0.304,"team":"WSH"},
+  {"fullName":"Ty France","year":2023,"k_percent":17.6,"bb_percent":6.5,"obp":0.337,"babip":0.294,"xwoba":0.340,"team":"SEA"},
+  {"fullName":"Kyle Tucker","year":2023,"k_percent":13.6,"bb_percent":11.9,"obp":0.369,"babip":0.289,"xwoba":0.386,"team":"HOU"},
+  {"fullName":"J.P. Crawford","year":2023,"k_percent":19.6,"bb_percent":14.7,"obp":0.380,"babip":0.314,"xwoba":0.341,"team":"SEA"},
+  {"fullName":"Will Smith","year":2023,"k_percent":16.1,"bb_percent":11.4,"obp":0.359,"babip":0.277,"xwoba":0.350,"team":"LAD"},
+  {"fullName":"Teoscar Hernández","year":2023,"k_percent":31.1,"bb_percent":5.6,"obp":0.305,"babip":0.342,"xwoba":0.334,"team":"SEA"},
+  {"fullName":"Juan Soto","year":2023,"k_percent":18.2,"bb_percent":18.6,"obp":0.410,"babip":0.296,"xwoba":0.407,"team":"SD"},
+  {"fullName":"Julio Rodríguez","year":2023,"k_percent":24.5,"bb_percent":6.6,"obp":0.333,"babip":0.330,"xwoba":0.343,"team":"SEA"},
+  {"fullName":"Myles Straw","year":2023,"k_percent":18.7,"bb_percent":8.1,"obp":0.301,"babip":0.295,"xwoba":0.273,"team":"CLE"},
+  {"fullName":"Christian Yelich","year":2023,"k_percent":22.2,"bb_percent":12.3,"obp":0.370,"babip":0.342,"xwoba":0.356,"team":"MIL"},
+  {"fullName":"Alex Verdugo","year":2023,"k_percent":15.4,"bb_percent":7.5,"obp":0.324,"babip":0.294,"xwoba":0.331,"team":"BOS"},
+  {"fullName":"Jack Suwinski","year":2023,"k_percent":32.2,"bb_percent":14.0,"obp":0.339,"babip":0.290,"xwoba":0.346,"team":"PIT"},
+  {"fullName":"Ke'Bryan Hayes","year":2023,"k_percent":19.8,"bb_percent":5.3,"obp":0.309,"babip":0.315,"xwoba":0.322,"team":"PIT"},
+  {"fullName":"Luis Robert Jr.","year":2023,"k_percent":28.9,"bb_percent":5.0,"obp":0.315,"babip":0.314,"xwoba":0.347,"team":"CWS"},
+  {"fullName":"Josh Jung","year":2023,"k_percent":29.3,"bb_percent":5.8,"obp":0.315,"babip":0.340,"xwoba":0.334,"team":"TEX"},
+  {"fullName":"Matt Chapman","year":2023,"k_percent":28.4,"bb_percent":10.7,"obp":0.330,"babip":0.319,"xwoba":0.336,"team":"TOR"},
+  {"fullName":"Ozzie Albies","year":2023,"k_percent":16.2,"bb_percent":7.0,"obp":0.336,"babip":0.289,"xwoba":0.341,"team":"ATL"},
+  {"fullName":"Jake Cronenworth","year":2023,"k_percent":18.6,"bb_percent":8.8,"obp":0.312,"babip":0.267,"xwoba":0.306,"team":"SD"},
+  {"fullName":"Adley Rutschman","year":2023,"k_percent":14.7,"bb_percent":13.4,"obp":0.374,"babip":0.303,"xwoba":0.374,"team":"BAL"},
+  {"fullName":"Bo Bichette","year":2023,"k_percent":19.1,"bb_percent":4.5,"obp":0.339,"babip":0.355,"xwoba":0.356,"team":"TOR"},
+  {"fullName":"Trent Grisham","year":2023,"k_percent":27.7,"bb_percent":13.5,"obp":0.315,"babip":0.264,"xwoba":0.322,"team":"SD"},
+  {"fullName":"Max Muncy","year":2023,"k_percent":26.4,"bb_percent":14.7,"obp":0.333,"babip":0.221,"xwoba":0.362,"team":"LAD"},
+  {"fullName":"Mookie Betts","year":2023,"k_percent":15.4,"bb_percent":13.9,"obp":0.408,"babip":0.316,"xwoba":0.408,"team":"LAD"},
+  {"fullName":"Cody Bellinger","year":2023,"k_percent":15.6,"bb_percent":7.2,"obp":0.356,"babip":0.319,"xwoba":0.325,"team":"CHC"},
+  {"fullName":"Carlos Santana","year":2023,"k_percent":16.8,"bb_percent":10.5,"obp":0.318,"babip":0.255,"xwoba":0.309,"team":"PIT"},
+  {"fullName":"James Outman","year":2023,"k_percent":31.9,"bb_percent":12.0,"obp":0.353,"babip":0.343,"xwoba":0.324,"team":"LAD"},
+  {"fullName":"Ronald Acuña Jr.","year":2023,"k_percent":11.4,"bb_percent":10.9,"obp":0.416,"babip":0.338,"xwoba":0.461,"team":"ATL"},
+  {"fullName":"Eddie Rosario","year":2023,"k_percent":23.6,"bb_percent":6.6,"obp":0.305,"babip":0.300,"xwoba":0.317,"team":"ATL"},
+  {"fullName":"Matt Vierling","year":2023,"k_percent":21.1,"bb_percent":8.3,"obp":0.329,"babip":0.321,"xwoba":0.322,"team":"DET"},
+  {"fullName":"Ezequiel Tovar","year":2023,"k_percent":27.0,"bb_percent":4.1,"obp":0.287,"babip":0.328,"xwoba":0.290,"team":"COL"},
+  {"fullName":"Nick Castellanos","year":2023,"k_percent":27.6,"bb_percent":5.4,"obp":0.311,"babip":0.337,"xwoba":0.322,"team":"PHI"},
+  {"fullName":"Michael Harris II","year":2023,"k_percent":18.7,"bb_percent":4.6,"obp":0.331,"babip":0.334,"xwoba":0.356,"team":"ATL"},
+  {"fullName":"Dansby Swanson","year":2023,"k_percent":24.1,"bb_percent":10.3,"obp":0.328,"babip":0.297,"xwoba":0.344,"team":"CHC"},
+  {"fullName":"Francisco Lindor","year":2023,"k_percent":19.9,"bb_percent":9.6,"obp":0.336,"babip":0.277,"xwoba":0.346,"team":"NYM"},
+  {"fullName":"Randy Arozarena","year":2023,"k_percent":23.9,"bb_percent":12.2,"obp":0.364,"babip":0.310,"xwoba":0.347,"team":"TB"},
+  {"fullName":"Andrew Benintendi","year":2023,"k_percent":14.3,"bb_percent":8.4,"obp":0.326,"babip":0.301,"xwoba":0.314,"team":"CWS"},
+  {"fullName":"Isaac Paredes","year":2023,"k_percent":18.2,"bb_percent":10.2,"obp":0.352,"babip":0.257,"xwoba":0.316,"team":"TB"},
+  {"fullName":"Bryce Harper","year":2023,"k_percent":21.8,"bb_percent":14.7,"obp":0.401,"babip":0.352,"xwoba":0.396,"team":"PHI"},
+  {"fullName":"Steven Kwan","year":2023,"k_percent":10.4,"bb_percent":9.7,"obp":0.340,"babip":0.294,"xwoba":0.319,"team":"CLE"},
+  {"fullName":"Nico Hoerner","year":2023,"k_percent":12.1,"bb_percent":7.1,"obp":0.346,"babip":0.312,"xwoba":0.313,"team":"CHC"},
+  {"fullName":"Salvador Perez","year":2023,"k_percent":23.3,"bb_percent":3.3,"obp":0.292,"babip":0.294,"xwoba":0.326,"team":"KC"},
+  {"fullName":"Spencer Torkelson","year":2023,"k_percent":25.0,"bb_percent":9.8,"obp":0.313,"babip":0.269,"xwoba":0.348,"team":"DET"},
+  {"fullName":"Anthony Volpe","year":2023,"k_percent":27.8,"bb_percent":8.7,"obp":0.283,"babip":0.259,"xwoba":0.308,"team":"NYY"},
+  {"fullName":"Mark Canha","year":2023,"k_percent":15.6,"bb_percent":9.7,"obp":0.355,"babip":0.293,"xwoba":0.323,"team":"NYM"},
+  {"fullName":"Nolan Arenado","year":2023,"k_percent":16.5,"bb_percent":6.7,"obp":0.315,"babip":0.279,"xwoba":0.320,"team":"STL"},
+  {"fullName":"Kyle Schwarber","year":2023,"k_percent":29.9,"bb_percent":17.5,"obp":0.343,"babip":0.209,"xwoba":0.362,"team":"PHI"},
+  {"fullName":"LaMonte Wade Jr.","year":2023,"k_percent":18.3,"bb_percent":14.6,"obp":0.373,"babip":0.290,"xwoba":0.361,"team":"SF"},
+  {"fullName":"Adolis García","year":2023,"k_percent":27.7,"bb_percent":10.3,"obp":0.328,"babip":0.280,"xwoba":0.365,"team":"TEX"},
+  {"fullName":"Hunter Renfroe","year":2023,"k_percent":22.8,"bb_percent":8.0,"obp":0.297,"babip":0.270,"xwoba":0.289,"team":"LAA"},
+  {"fullName":"Brent Rooker","year":2023,"k_percent":32.7,"bb_percent":9.3,"obp":0.329,"babip":0.317,"xwoba":0.342,"team":"OAK"},
+  {"fullName":"Triston Casas","year":2023,"k_percent":25.1,"bb_percent":13.9,"obp":0.367,"babip":0.317,"xwoba":0.370,"team":"BOS"},
+  {"fullName":"Pete Alonso","year":2023,"k_percent":22.9,"bb_percent":9.9,"obp":0.318,"babip":0.205,"xwoba":0.369,"team":"NYM"},
+  {"fullName":"Austin Hays","year":2023,"k_percent":24.9,"bb_percent":6.7,"obp":0.325,"babip":0.345,"xwoba":0.309,"team":"BAL"},
+  {"fullName":"Bobby Witt Jr.","year":2023,"k_percent":17.4,"bb_percent":5.8,"obp":0.319,"babip":0.295,"xwoba":0.368,"team":"KC"},
+  {"fullName":"J.T. Realmuto","year":2023,"k_percent":25.6,"bb_percent":6.5,"obp":0.310,"babip":0.307,"xwoba":0.334,"team":"PHI"},
+  {"fullName":"Willy Adames","year":2023,"k_percent":25.9,"bb_percent":11.1,"obp":0.310,"babip":0.259,"xwoba":0.333,"team":"MIL"},
+  {"fullName":"Gunnar Henderson","year":2023,"k_percent":25.6,"bb_percent":9.0,"obp":0.325,"babip":0.306,"xwoba":0.347,"team":"BAL"},
+  {"fullName":"Lars Nootbaar","year":2023,"k_percent":19.7,"bb_percent":14.3,"obp":0.367,"babip":0.307,"xwoba":0.357,"team":"STL"},
+  {"fullName":"Keibert Ruiz","year":2023,"k_percent":10.3,"bb_percent":5.5,"obp":0.308,"babip":0.263,"xwoba":0.322,"team":"WSH"},
+  {"fullName":"Jeff McNeil","year":2023,"k_percent":10.0,"bb_percent":6.0,"obp":0.333,"babip":0.288,"xwoba":0.296,"team":"NYM"},
+  {"fullName":"George Springer","year":2023,"k_percent":18.3,"bb_percent":8.8,"obp":0.327,"babip":0.291,"xwoba":0.330,"team":"TOR"},
+  {"fullName":"Carlos Correa","year":2023,"k_percent":22.6,"bb_percent":10.2,"obp":0.312,"babip":0.272,"xwoba":0.327,"team":"MIN"},
+  {"fullName":"Elias Díaz","year":2023,"k_percent":22.4,"bb_percent":6.5,"obp":0.316,"babip":0.324,"xwoba":0.296,"team":"COL"},
+  {"fullName":"Rafael Devers","year":2023,"k_percent":19.2,"bb_percent":9.5,"obp":0.351,"babip":0.292,"xwoba":0.379,"team":"BOS"},
+  {"fullName":"Luis Arraez","year":2023,"k_percent":5.5,"bb_percent":5.7,"obp":0.393,"babip":0.362,"xwoba":0.355,"team":"MIA"},
+  {"fullName":"Nathaniel Lowe","year":2023,"k_percent":22.8,"bb_percent":12.8,"obp":0.360,"babip":0.329,"xwoba":0.339,"team":"TEX"},
+  {"fullName":"Manny Machado","year":2023,"k_percent":18.1,"bb_percent":8.3,"obp":0.319,"babip":0.268,"xwoba":0.334,"team":"SD"},
+  {"fullName":"Masataka Yoshida","year":2023,"k_percent":14.0,"bb_percent":5.9,"obp":0.338,"babip":0.316,"xwoba":0.325,"team":"BOS"},
+  {"fullName":"Joey Meneses","year":2023,"k_percent":19.8,"bb_percent":5.8,"obp":0.321,"babip":0.329,"xwoba":0.289,"team":"WSH"},
+  {"fullName":"Brandon Nimmo","year":2023,"k_percent":21.4,"bb_percent":10.9,"obp":0.363,"babip":0.324,"xwoba":0.352,"team":"NYM"},
+  {"fullName":"Marcus Semien","year":2023,"k_percent":14.6,"bb_percent":9.6,"obp":0.348,"babip":0.291,"xwoba":0.335,"team":"TEX"},
+  {"fullName":"DJ LeMahieu","year":2023,"k_percent":22.2,"bb_percent":10.7,"obp":0.327,"babip":0.295,"xwoba":0.323,"team":"NYY"},
+  {"fullName":"William Contreras","year":2023,"k_percent":20.6,"bb_percent":10.3,"obp":0.367,"babip":0.348,"xwoba":0.332,"team":"MIL"},
+  {"fullName":"Fernando Tatis Jr.","year":2023,"k_percent":22.2,"bb_percent":8.3,"obp":0.322,"babip":0.299,"xwoba":0.364,"team":"SD"},
+  {"fullName":"J.D. Davis","year":2023,"k_percent":27.8,"bb_percent":9.5,"obp":0.325,"babip":0.320,"xwoba":0.323,"team":"SF"},
+  {"fullName":"Leody Taveras","year":2023,"k_percent":21.1,"bb_percent":6.3,"obp":0.312,"babip":0.318,"xwoba":0.320,"team":"TEX"},
+  // 2024
+  {"fullName":"Pete Alonso","year":2024,"k_percent":24.7,"bb_percent":10.1,"obp":0.329,"babip":0.276,"xwoba":0.345,"team":"NYM"},
+  {"fullName":"Nolan Schanuel","year":2024,"k_percent":17.0,"bb_percent":11.2,"obp":0.343,"babip":0.285,"xwoba":0.322,"team":"LAA"},
+  {"fullName":"Jazz Chisholm Jr.","year":2024,"k_percent":24.5,"bb_percent":8.5,"obp":0.324,"babip":0.309,"xwoba":0.317,"team":"NYY"},
+  {"fullName":"Yainer Diaz","year":2024,"k_percent":17.3,"bb_percent":3.9,"obp":0.325,"babip":0.338,"xwoba":0.343,"team":"HOU"},
+  {"fullName":"Heliot Ramos","year":2024,"k_percent":26.1,"bb_percent":7.1,"obp":0.322,"babip":0.329,"xwoba":0.337,"team":"SF"},
+  {"fullName":"Alex Bregman","year":2024,"k_percent":13.6,"bb_percent":6.9,"obp":0.315,"babip":0.264,"xwoba":0.325,"team":"HOU"},
+  {"fullName":"Zack Gelof","year":2024,"k_percent":34.4,"bb_percent":6.9,"obp":0.270,"babip":0.296,"xwoba":0.273,"team":"OAK"},
+  {"fullName":"Willi Castro","year":2024,"k_percent":23.6,"bb_percent":8.0,"obp":0.331,"babip":0.315,"xwoba":0.323,"team":"MIN"},
+  {"fullName":"Cody Bellinger","year":2024,"k_percent":15.6,"bb_percent":7.9,"obp":0.325,"babip":0.287,"xwoba":0.302,"team":"CHC"},
+  {"fullName":"Shea Langeliers","year":2024,"k_percent":27.2,"bb_percent":7.7,"obp":0.288,"babip":0.252,"xwoba":0.328,"team":"OAK"},
+  {"fullName":"JJ Bleday","year":2024,"k_percent":19.5,"bb_percent":10.4,"obp":0.324,"babip":0.279,"xwoba":0.322,"team":"OAK"},
+  {"fullName":"Paul Goldschmidt","year":2024,"k_percent":26.5,"bb_percent":7.2,"obp":0.302,"babip":0.308,"xwoba":0.332,"team":"STL"},
+  {"fullName":"Alec Bohm","year":2024,"k_percent":14.2,"bb_percent":6.6,"obp":0.332,"babip":0.305,"xwoba":0.345,"team":"PHI"},
+  {"fullName":"Adley Rutschman","year":2024,"k_percent":16.1,"bb_percent":9.1,"obp":0.318,"babip":0.272,"xwoba":0.320,"team":"BAL"},
+  {"fullName":"Andrew Benintendi","year":2024,"k_percent":18.4,"bb_percent":7.9,"obp":0.289,"babip":0.245,"xwoba":0.310,"team":"CWS"},
+  {"fullName":"Luis Arraez","year":2024,"k_percent":4.3,"bb_percent":3.6,"obp":0.346,"babip":0.324,"xwoba":0.330,"team":"SD"},
+  {"fullName":"Aaron Judge","year":2024,"k_percent":24.3,"bb_percent":18.9,"obp":0.458,"babip":0.367,"xwoba":0.480,"team":"NYY"},
+  {"fullName":"Orlando Arcia","year":2024,"k_percent":21.3,"bb_percent":6.8,"obp":0.271,"babip":0.249,"xwoba":0.266,"team":"ATL"},
+  {"fullName":"Maikel Garcia","year":2024,"k_percent":16.5,"bb_percent":6.7,"obp":0.281,"babip":0.268,"xwoba":0.305,"team":"KC"},
+  {"fullName":"CJ Abrams","year":2024,"k_percent":21.3,"bb_percent":6.6,"obp":0.314,"babip":0.285,"xwoba":0.320,"team":"WSH"},
+  {"fullName":"Rhys Hoskins","year":2024,"k_percent":28.8,"bb_percent":10.3,"obp":0.303,"babip":0.250,"xwoba":0.306,"team":"MIL"},
+  {"fullName":"Jackson Chourio","year":2024,"k_percent":21.1,"bb_percent":6.8,"obp":0.327,"babip":0.320,"xwoba":0.327,"team":"MIL"},
+  {"fullName":"Mookie Betts","year":2024,"k_percent":11.0,"bb_percent":11.8,"obp":0.372,"babip":0.294,"xwoba":0.364,"team":"LAD"},
+  {"fullName":"Bryce Harper","year":2024,"k_percent":21.9,"bb_percent":12.0,"obp":0.373,"babip":0.331,"xwoba":0.361,"team":"PHI"},
+  {"fullName":"Willy Adames","year":2024,"k_percent":25.1,"bb_percent":10.8,"obp":0.331,"babip":0.297,"xwoba":0.341,"team":"MIL"},
+  {"fullName":"Lourdes Gurriel Jr.","year":2024,"k_percent":18.3,"bb_percent":5.2,"obp":0.322,"babip":0.313,"xwoba":0.325,"team":"ARI"},
+  {"fullName":"Anthony Volpe","year":2024,"k_percent":22.6,"bb_percent":6.1,"obp":0.293,"babip":0.303,"xwoba":0.278,"team":"NYY"},
+  {"fullName":"Ian Happ","year":2024,"k_percent":25.6,"bb_percent":12.2,"obp":0.341,"babip":0.299,"xwoba":0.347,"team":"CHC"},
+  {"fullName":"William Contreras","year":2024,"k_percent":20.5,"bb_percent":11.5,"obp":0.365,"babip":0.330,"xwoba":0.356,"team":"MIL"},
+  {"fullName":"Michael Busch","year":2024,"k_percent":28.6,"bb_percent":11.1,"obp":0.335,"babip":0.322,"xwoba":0.324,"team":"CHC"},
+  {"fullName":"Jacob Young","year":2024,"k_percent":19.6,"bb_percent":5.8,"obp":0.316,"babip":0.321,"xwoba":0.291,"team":"WSH"},
+  {"fullName":"Cal Raleigh","year":2024,"k_percent":28.0,"bb_percent":11.1,"obp":0.312,"babip":0.251,"xwoba":0.347,"team":"SEA"},
+  {"fullName":"Nolan Arenado","year":2024,"k_percent":14.5,"bb_percent":6.9,"obp":0.325,"babip":0.296,"xwoba":0.299,"team":"STL"},
+  {"fullName":"Jackson Merrill","year":2024,"k_percent":17.0,"bb_percent":4.9,"obp":0.326,"babip":0.318,"xwoba":0.375,"team":"SD"},
+  {"fullName":"Bryan Reynolds","year":2024,"k_percent":22.5,"bb_percent":8.2,"obp":0.344,"babip":0.330,"xwoba":0.353,"team":"PIT"},
+  {"fullName":"Marcell Ozuna","year":2024,"k_percent":24.7,"bb_percent":10.8,"obp":0.378,"babip":0.359,"xwoba":0.404,"team":"ATL"},
+  {"fullName":"Jonathan India","year":2024,"k_percent":19.6,"bb_percent":12.6,"obp":0.357,"babip":0.292,"xwoba":0.354,"team":"CIN"},
+  {"fullName":"Gleyber Torres","year":2024,"k_percent":20.5,"bb_percent":9.8,"obp":0.330,"babip":0.306,"xwoba":0.314,"team":"NYY"},
+  {"fullName":"Nick Castellanos","year":2024,"k_percent":21.1,"bb_percent":6.2,"obp":0.311,"babip":0.294,"xwoba":0.337,"team":"PHI"},
+  {"fullName":"Vladimir Guerrero Jr.","year":2024,"k_percent":13.8,"bb_percent":10.3,"obp":0.396,"babip":0.342,"xwoba":0.412,"team":"TOR"},
+  {"fullName":"Francisco Lindor","year":2024,"k_percent":18.4,"bb_percent":8.1,"obp":0.344,"babip":0.295,"xwoba":0.381,"team":"NYM"},
+  {"fullName":"Josh Naylor","year":2024,"k_percent":16.6,"bb_percent":9.2,"obp":0.320,"babip":0.246,"xwoba":0.338,"team":"CLE"},
+  {"fullName":"Riley Greene","year":2024,"k_percent":26.7,"bb_percent":11.0,"obp":0.348,"babip":0.329,"xwoba":0.355,"team":"DET"},
+  {"fullName":"Matt Chapman","year":2024,"k_percent":24.4,"bb_percent":9.9,"obp":0.328,"babip":0.293,"xwoba":0.342,"team":"TOR"},
+  {"fullName":"Sal Frelick","year":2024,"k_percent":14.9,"bb_percent":7.4,"obp":0.320,"babip":0.306,"xwoba":0.283,"team":"MIL"},
+  {"fullName":"Teoscar Hernández","year":2024,"k_percent":28.8,"bb_percent":8.1,"obp":0.339,"babip":0.344,"xwoba":0.347,"team":"LAD"},
+  {"fullName":"Eugenio Suárez","year":2024,"k_percent":27.5,"bb_percent":7.7,"obp":0.319,"babip":0.309,"xwoba":0.335,"team":"ARI"},
+  {"fullName":"Ty France","year":2024,"k_percent":21.3,"bb_percent":7.1,"obp":0.305,"babip":0.277,"xwoba":0.306,"team":"SEA"},
+  {"fullName":"Ceddanne Rafaela","year":2024,"k_percent":26.4,"bb_percent":2.6,"obp":0.274,"babip":0.312,"xwoba":0.276,"team":"BOS"},
+  {"fullName":"Christian Walker","year":2024,"k_percent":24.1,"bb_percent":10.0,"obp":0.335,"babip":0.287,"xwoba":0.354,"team":"ARI"},
+  {"fullName":"Bobby Witt Jr.","year":2024,"k_percent":15.0,"bb_percent":8.0,"obp":0.389,"babip":0.354,"xwoba":0.407,"team":"KC"},
+  {"fullName":"Yandy Díaz","year":2024,"k_percent":15.3,"bb_percent":8.1,"obp":0.341,"babip":0.314,"xwoba":0.339,"team":"TB"},
+  {"fullName":"Will Smith","year":2024,"k_percent":19.3,"bb_percent":9.4,"obp":0.327,"babip":0.273,"xwoba":0.337,"team":"LAD"},
+  {"fullName":"Andrés Giménez","year":2024,"k_percent":15.3,"bb_percent":4.1,"obp":0.298,"babip":0.286,"xwoba":0.301,"team":"CLE"},
+  {"fullName":"Jake Meyers","year":2024,"k_percent":22.8,"bb_percent":6.8,"obp":0.286,"babip":0.263,"xwoba":0.306,"team":"HOU"},
+  {"fullName":"Oneil Cruz","year":2024,"k_percent":30.2,"bb_percent":8.5,"obp":0.324,"babip":0.347,"xwoba":0.344,"team":"PIT"},
+  {"fullName":"Nico Hoerner","year":2024,"k_percent":10.3,"bb_percent":6.9,"obp":0.335,"babip":0.297,"xwoba":0.318,"team":"CHC"},
+  {"fullName":"Julio Rodríguez","year":2024,"k_percent":25.4,"bb_percent":6.2,"obp":0.325,"babip":0.344,"xwoba":0.348,"team":"SEA"},
+  {"fullName":"Brice Turang","year":2024,"k_percent":17.0,"bb_percent":8.1,"obp":0.316,"babip":0.300,"xwoba":0.302,"team":"MIL"},
+  {"fullName":"Andrew McCutchen","year":2024,"k_percent":25.8,"bb_percent":11.3,"obp":0.328,"babip":0.283,"xwoba":0.325,"team":"PHI"},
+  {"fullName":"Randy Arozarena","year":2024,"k_percent":26.1,"bb_percent":11.3,"obp":0.332,"babip":0.275,"xwoba":0.322,"team":"TB"},
+  {"fullName":"Taylor Ward","year":2024,"k_percent":24.6,"bb_percent":9.5,"obp":0.323,"babip":0.294,"xwoba":0.345,"team":"LAA"},
+  {"fullName":"Brent Rooker","year":2024,"k_percent":28.8,"bb_percent":9.6,"obp":0.365,"babip":0.362,"xwoba":0.381,"team":"OAK"},
+  {"fullName":"Trea Turner","year":2024,"k_percent":18.2,"bb_percent":5.0,"obp":0.338,"babip":0.331,"xwoba":0.323,"team":"PHI"},
+  {"fullName":"Brenton Doyle","year":2024,"k_percent":25.4,"bb_percent":7.6,"obp":0.317,"babip":0.316,"xwoba":0.327,"team":"COL"},
+  {"fullName":"George Springer","year":2024,"k_percent":18.7,"bb_percent":9.8,"obp":0.303,"babip":0.245,"xwoba":0.325,"team":"TOR"},
+  {"fullName":"Nathaniel Lowe","year":2024,"k_percent":22.1,"bb_percent":12.6,"obp":0.361,"babip":0.324,"xwoba":0.332,"team":"TEX"},
+  {"fullName":"Christopher Morel","year":2024,"k_percent":26.0,"bb_percent":10.0,"obp":0.288,"babip":0.233,"xwoba":0.316,"team":"CHC"},
+  {"fullName":"Josh Smith","year":2024,"k_percent":20.4,"bb_percent":7.8,"obp":0.337,"babip":0.311,"xwoba":0.309,"team":"TEX"},
+  {"fullName":"José Ramírez","year":2024,"k_percent":12.0,"bb_percent":7.9,"obp":0.335,"babip":0.265,"xwoba":0.333,"team":"CLE"},
+  {"fullName":"Brendan Donovan","year":2024,"k_percent":12.4,"bb_percent":7.2,"obp":0.342,"babip":0.300,"xwoba":0.341,"team":"STL"},
+  {"fullName":"Ryan McMahon","year":2024,"k_percent":28.7,"bb_percent":10.7,"obp":0.325,"babip":0.320,"xwoba":0.327,"team":"COL"},
+  {"fullName":"Kyle Schwarber","year":2024,"k_percent":28.5,"bb_percent":15.3,"obp":0.366,"babip":0.301,"xwoba":0.380,"team":"PHI"},
+  {"fullName":"Salvador Perez","year":2024,"k_percent":19.8,"bb_percent":6.7,"obp":0.330,"babip":0.302,"xwoba":0.361,"team":"KC"},
+  {"fullName":"Anthony Santander","year":2024,"k_percent":19.4,"bb_percent":8.7,"obp":0.308,"babip":0.225,"xwoba":0.327,"team":"BAL"},
+  {"fullName":"Matt Vierling","year":2024,"k_percent":21.3,"bb_percent":7.2,"obp":0.312,"babip":0.303,"xwoba":0.312,"team":"DET"},
+  {"fullName":"Shohei Ohtani","year":2024,"k_percent":22.2,"bb_percent":11.1,"obp":0.390,"babip":0.336,"xwoba":0.444,"team":"LAD"},
+  {"fullName":"Colton Cowser","year":2024,"k_percent":30.7,"bb_percent":9.3,"obp":0.321,"babip":0.317,"xwoba":0.333,"team":"BAL"},
+  {"fullName":"Logan O'Hoppe","year":2024,"k_percent":29.7,"bb_percent":6.3,"obp":0.303,"babip":0.318,"xwoba":0.333,"team":"LAA"},
+  {"fullName":"Josh Bell","year":2024,"k_percent":19.9,"bb_percent":8.5,"obp":0.319,"babip":0.286,"xwoba":0.312,"team":"MIN"},
+  {"fullName":"Andrew Vaughn","year":2024,"k_percent":21.3,"bb_percent":6.1,"obp":0.297,"babip":0.285,"xwoba":0.320,"team":"CWS"},
+  {"fullName":"Brendan Rodgers","year":2024,"k_percent":24.5,"bb_percent":5.8,"obp":0.314,"babip":0.338,"xwoba":0.299,"team":"COL"},
+  {"fullName":"Matt Olson","year":2024,"k_percent":24.8,"bb_percent":10.4,"obp":0.333,"babip":0.293,"xwoba":0.342,"team":"ATL"},
+  {"fullName":"Leody Taveras","year":2024,"k_percent":21.2,"bb_percent":7.9,"obp":0.289,"babip":0.272,"xwoba":0.299,"team":"TEX"},
+  {"fullName":"Alec Burleson","year":2024,"k_percent":12.8,"bb_percent":5.9,"obp":0.314,"babip":0.276,"xwoba":0.333,"team":"STL"},
+  {"fullName":"Dansby Swanson","year":2024,"k_percent":24.3,"bb_percent":9.1,"obp":0.312,"babip":0.300,"xwoba":0.324,"team":"CHC"},
+  {"fullName":"Carlos Santana","year":2024,"k_percent":16.7,"bb_percent":10.9,"obp":0.328,"babip":0.252,"xwoba":0.333,"team":"PIT"},
+  {"fullName":"Seiya Suzuki","year":2024,"k_percent":27.4,"bb_percent":10.8,"obp":0.366,"babip":0.370,"xwoba":0.348,"team":"CHC"},
+  {"fullName":"Joey Ortiz","year":2024,"k_percent":20.2,"bb_percent":11.0,"obp":0.329,"babip":0.283,"xwoba":0.307,"team":"MIL"},
+  {"fullName":"Jake Cronenworth","year":2024,"k_percent":18.0,"bb_percent":9.3,"obp":0.324,"babip":0.274,"xwoba":0.339,"team":"SD"},
+  {"fullName":"Jake Burger","year":2024,"k_percent":25.9,"bb_percent":5.4,"obp":0.301,"babip":0.292,"xwoba":0.339,"team":"MIA"},
+  {"fullName":"Jarren Duran","year":2024,"k_percent":21.8,"bb_percent":7.3,"obp":0.342,"babip":0.345,"xwoba":0.340,"team":"BOS"},
+  {"fullName":"Luis García Jr.","year":2024,"k_percent":16.3,"bb_percent":5.1,"obp":0.318,"babip":0.310,"xwoba":0.335,"team":"HOU"},
+  {"fullName":"Spencer Steer","year":2024,"k_percent":20.9,"bb_percent":11.0,"obp":0.319,"babip":0.260,"xwoba":0.321,"team":"CIN"},
+  {"fullName":"Rafael Devers","year":2024,"k_percent":24.5,"bb_percent":11.1,"obp":0.354,"babip":0.323,"xwoba":0.366,"team":"BOS"},
+  {"fullName":"Corbin Carroll","year":2024,"k_percent":19.0,"bb_percent":10.7,"obp":0.322,"babip":0.256,"xwoba":0.328,"team":"ARI"},
+  {"fullName":"Tyler Stephenson","year":2024,"k_percent":22.7,"bb_percent":9.3,"obp":0.338,"babip":0.307,"xwoba":0.325,"team":"CIN"},
+  {"fullName":"Daulton Varsho","year":2024,"k_percent":26.7,"bb_percent":9.4,"obp":0.293,"babip":0.262,"xwoba":0.265,"team":"TOR"},
+  {"fullName":"Bryan De La Cruz","year":2024,"k_percent":27.3,"bb_percent":4.7,"obp":0.271,"babip":0.289,"xwoba":0.306,"team":"MIA"},
+  {"fullName":"Yordan Alvarez","year":2024,"k_percent":15.0,"bb_percent":10.9,"obp":0.392,"babip":0.317,"xwoba":0.415,"team":"HOU"},
+  {"fullName":"Steven Kwan","year":2024,"k_percent":9.4,"bb_percent":9.8,"obp":0.368,"babip":0.304,"xwoba":0.337,"team":"CLE"},
+  {"fullName":"Gunnar Henderson","year":2024,"k_percent":22.1,"bb_percent":10.8,"obp":0.364,"babip":0.320,"xwoba":0.375,"team":"BAL"},
+  {"fullName":"Alex Verdugo","year":2024,"k_percent":15.0,"bb_percent":7.9,"obp":0.291,"babip":0.253,"xwoba":0.306,"team":"NYY"},
+  {"fullName":"Vinnie Pasquantino","year":2024,"k_percent":12.8,"bb_percent":7.2,"obp":0.315,"babip":0.265,"xwoba":0.336,"team":"KC"},
+  {"fullName":"Masyn Winn","year":2024,"k_percent":17.1,"bb_percent":6.4,"obp":0.314,"babip":0.303,"xwoba":0.296,"team":"STL"},
+  {"fullName":"Elly De La Cruz","year":2024,"k_percent":31.3,"bb_percent":9.9,"obp":0.339,"babip":0.359,"xwoba":0.330,"team":"CIN"},
+  {"fullName":"Ryan Mountcastle","year":2024,"k_percent":22.5,"bb_percent":5.3,"obp":0.308,"babip":0.327,"xwoba":0.336,"team":"BAL"},
+  {"fullName":"Adolis García","year":2024,"k_percent":27.8,"bb_percent":7.1,"obp":0.284,"babip":0.273,"xwoba":0.309,"team":"TEX"},
+  {"fullName":"Freddie Freeman","year":2024,"k_percent":15.7,"bb_percent":12.2,"obp":0.378,"babip":0.306,"xwoba":0.369,"team":"LAD"},
+  {"fullName":"Corey Seager","year":2024,"k_percent":18.0,"bb_percent":9.9,"obp":0.353,"babip":0.291,"xwoba":0.391,"team":"TEX"},
+  {"fullName":"Wyatt Langford","year":2024,"k_percent":20.6,"bb_percent":9.2,"obp":0.325,"babip":0.296,"xwoba":0.332,"team":"TEX"},
+  {"fullName":"Jeremy Peña","year":2024,"k_percent":17.1,"bb_percent":3.8,"obp":0.308,"babip":0.301,"xwoba":0.314,"team":"HOU"},
+  {"fullName":"Ketel Marte","year":2024,"k_percent":18.2,"bb_percent":11.1,"obp":0.372,"babip":0.299,"xwoba":0.394,"team":"ARI"},
+  {"fullName":"Jurickson Profar","year":2024,"k_percent":15.1,"bb_percent":11.4,"obp":0.380,"babip":0.302,"xwoba":0.366,"team":"LAD"},
+  {"fullName":"Juan Soto","year":2024,"k_percent":16.7,"bb_percent":18.1,"obp":0.419,"babip":0.298,"xwoba":0.463,"team":"NYY"},
+  {"fullName":"Jesús Sánchez","year":2024,"k_percent":26.1,"bb_percent":7.6,"obp":0.313,"babip":0.315,"xwoba":0.348,"team":"MIA"},
+  {"fullName":"Ezequiel Tovar","year":2024,"k_percent":28.8,"bb_percent":3.3,"obp":0.295,"babip":0.344,"xwoba":0.291,"team":"COL"},
+  {"fullName":"Isaac Paredes","year":2024,"k_percent":16.4,"bb_percent":11.9,"obp":0.346,"babip":0.259,"xwoba":0.309,"team":"TB"},
+  {"fullName":"Marcus Semien","year":2024,"k_percent":14.6,"bb_percent":8.9,"obp":0.308,"babip":0.250,"xwoba":0.320,"team":"TEX"},
+  {"fullName":"Jose Altuve","year":2024,"k_percent":17.4,"bb_percent":6.9,"obp":0.350,"babip":0.337,"xwoba":0.319,"team":"HOU"},
+  {"fullName":"Colt Keith","year":2024,"k_percent":19.8,"bb_percent":6.5,"obp":0.309,"babip":0.306,"xwoba":0.314,"team":"DET"},
+  {"fullName":"Manny Machado","year":2024,"k_percent":19.3,"bb_percent":7.0,"obp":0.325,"babip":0.302,"xwoba":0.340,"team":"SD"},
+  {"fullName":"Lane Thomas","year":2024,"k_percent":25.9,"bb_percent":8.3,"obp":0.309,"babip":0.298,"xwoba":0.311,"team":"WSH"},
+  {"fullName":"Brandon Nimmo","year":2024,"k_percent":23.8,"bb_percent":11.6,"obp":0.327,"babip":0.267,"xwoba":0.338,"team":"NYM"},
+  {"fullName":"Bryson Stott","year":2024,"k_percent":16.3,"bb_percent":9.3,"obp":0.315,"babip":0.275,"xwoba":0.311,"team":"PHI"},
+  {"fullName":"Jesse Winker","year":2024,"k_percent":20.9,"bb_percent":12.4,"obp":0.360,"babip":0.304,"xwoba":0.330,"team":"SEA"},
+  {"fullName":"Jorge Soler","year":2024,"k_percent":24.6,"bb_percent":11.8,"obp":0.338,"babip":0.293,"xwoba":0.352,"team":"MIA"},
+  {"fullName":"Zach Neto","year":2024,"k_percent":23.3,"bb_percent":6.5,"obp":0.318,"babip":0.295,"xwoba":0.319,"team":"LAA"},
+  // 2025
+  {"fullName":"Jose Altuve","year":2025,"k_percent":17.4,"bb_percent":6.9,"obp":0.350,"babip":0.337,"xwoba":0.319,"team":"HOU"},
+  {"fullName":"Brooks Lee","year":2025,"k_percent":17.5,"bb_percent":5.9,"obp":0.285,"babip":0.258,"xwoba":0.289,"team":"MIN"},
+  {"fullName":"Marcell Ozuna","year":2025,"k_percent":24.3,"bb_percent":15.9,"obp":0.355,"babip":0.280,"xwoba":0.354,"team":"ATL"},
+  {"fullName":"Brenton Doyle","year":2025,"k_percent":25.7,"bb_percent":5.6,"obp":0.274,"babip":0.289,"xwoba":0.296,"team":"COL"},
+  {"fullName":"Elly De La Cruz","year":2025,"k_percent":25.9,"bb_percent":9.6,"obp":0.336,"babip":0.337,"xwoba":0.322,"team":"CIN"},
+  {"fullName":"Masyn Winn","year":2025,"k_percent":19.0,"bb_percent":6.3,"obp":0.310,"babip":0.301,"xwoba":0.286,"team":"STL"},
+  {"fullName":"Kyle Manzardo","year":2025,"k_percent":25.4,"bb_percent":9.0,"obp":0.313,"babip":0.265,"xwoba":0.322,"team":"CLE"},
+  {"fullName":"Mike Trout","year":2025,"k_percent":32.0,"bb_percent":15.6,"obp":0.359,"babip":0.310,"xwoba":0.358,"team":"LAA"},
+  {"fullName":"Kyle Schwarber","year":2025,"k_percent":27.2,"bb_percent":14.9,"obp":0.365,"babip":0.253,"xwoba":0.401,"team":"PHI"},
+  {"fullName":"Matt Chapman","year":2025,"k_percent":23.6,"bb_percent":13.3,"obp":0.340,"babip":0.270,"xwoba":0.340,"team":"SF"},
+  {"fullName":"CJ Abrams","year":2025,"k_percent":19.7,"bb_percent":5.8,"obp":0.315,"babip":0.296,"xwoba":0.309,"team":"WSH"},
+  {"fullName":"Ceddanne Rafaela","year":2025,"k_percent":19.9,"bb_percent":4.8,"obp":0.295,"babip":0.289,"xwoba":0.305,"team":"BOS"},
+  {"fullName":"Willy Adames","year":2025,"k_percent":26.1,"bb_percent":11.7,"obp":0.318,"babip":0.263,"xwoba":0.327,"team":"SF"},
+  {"fullName":"Aaron Judge","year":2025,"k_percent":23.6,"bb_percent":18.3,"obp":0.457,"babip":0.376,"xwoba":0.460,"team":"NYY"},
+  {"fullName":"Marcus Semien","year":2025,"k_percent":17.4,"bb_percent":9.4,"obp":0.305,"babip":0.251,"xwoba":0.318,"team":"TEX"},
+  {"fullName":"Christian Walker","year":2025,"k_percent":27.7,"bb_percent":6.3,"obp":0.297,"babip":0.291,"xwoba":0.314,"team":"HOU"},
+  {"fullName":"Taylor Ward","year":2025,"k_percent":26.4,"bb_percent":11.3,"obp":0.317,"babip":0.257,"xwoba":0.333,"team":"LAA"},
+  {"fullName":"Cody Bellinger","year":2025,"k_percent":13.7,"bb_percent":8.7,"obp":0.334,"babip":0.274,"xwoba":0.323,"team":"CHC"},
+  {"fullName":"Jackson Chourio","year":2025,"k_percent":20.5,"bb_percent":5.1,"obp":0.308,"babip":0.308,"xwoba":0.307,"team":"MIL"},
+  {"fullName":"Kyle Tucker","year":2025,"k_percent":14.7,"bb_percent":14.6,"obp":0.377,"babip":0.282,"xwoba":0.372,"team":"CHC"},
+  {"fullName":"Jordan Beck","year":2025,"k_percent":29.6,"bb_percent":7.3,"obp":0.317,"babip":0.351,"xwoba":0.301,"team":"COL"},
+  {"fullName":"J.T. Realmuto","year":2025,"k_percent":23.5,"bb_percent":6.4,"obp":0.315,"babip":0.321,"xwoba":0.316,"team":"PHI"},
+  {"fullName":"Alec Bohm","year":2025,"k_percent":16.3,"bb_percent":5.8,"obp":0.331,"babip":0.324,"xwoba":0.324,"team":"PHI"},
+  {"fullName":"Ben Rice","year":2025,"k_percent":18.9,"bb_percent":9.4,"obp":0.337,"babip":0.271,"xwoba":0.394,"team":"NYY"},
+  {"fullName":"Hunter Goodman","year":2025,"k_percent":26.3,"bb_percent":5.7,"obp":0.323,"babip":0.331,"xwoba":0.324,"team":"COL"},
+  {"fullName":"Jo Adell","year":2025,"k_percent":26.4,"bb_percent":5.8,"obp":0.293,"babip":0.257,"xwoba":0.365,"team":"LAA"},
+  {"fullName":"Trent Grisham","year":2025,"k_percent":23.6,"bb_percent":14.1,"obp":0.348,"babip":0.253,"xwoba":0.370,"team":"SD"},
+  {"fullName":"William Contreras","year":2025,"k_percent":18.2,"bb_percent":12.7,"obp":0.355,"babip":0.299,"xwoba":0.328,"team":"MIL"},
+  {"fullName":"Fernando Tatis Jr.","year":2025,"k_percent":18.7,"bb_percent":12.9,"obp":0.368,"babip":0.303,"xwoba":0.370,"team":"SD"},
+  {"fullName":"Lars Nootbaar","year":2025,"k_percent":20.4,"bb_percent":11.0,"obp":0.325,"babip":0.279,"xwoba":0.317,"team":"STL"},
+  {"fullName":"Josh Naylor","year":2025,"k_percent":13.7,"bb_percent":7.9,"obp":0.353,"babip":0.315,"xwoba":0.335,"team":"CLE"},
+  {"fullName":"Seiya Suzuki","year":2025,"k_percent":25.2,"bb_percent":10.9,"obp":0.326,"babip":0.282,"xwoba":0.352,"team":"CHC"},
+  {"fullName":"Shohei Ohtani","year":2025,"k_percent":25.7,"bb_percent":15.0,"obp":0.392,"babip":0.315,"xwoba":0.425,"team":"LAD"},
+  {"fullName":"Sal Frelick","year":2025,"k_percent":13.5,"bb_percent":7.9,"obp":0.351,"babip":0.317,"xwoba":0.299,"team":"MIL"},
+  {"fullName":"Steven Kwan","year":2025,"k_percent":8.7,"bb_percent":7.9,"obp":0.330,"babip":0.283,"xwoba":0.310,"team":"CLE"},
+  {"fullName":"Adolis García","year":2025,"k_percent":24.7,"bb_percent":5.1,"obp":0.271,"babip":0.267,"xwoba":0.304,"team":"TEX"},
+  {"fullName":"Jarren Duran","year":2025,"k_percent":24.3,"bb_percent":8.6,"obp":0.332,"babip":0.326,"xwoba":0.326,"team":"BOS"},
+  {"fullName":"Bryan Reynolds","year":2025,"k_percent":26.5,"bb_percent":8.7,"obp":0.318,"babip":0.319,"xwoba":0.338,"team":"PIT"},
+  {"fullName":"Maikel Garcia","year":2025,"k_percent":12.6,"bb_percent":9.3,"obp":0.351,"babip":0.308,"xwoba":0.335,"team":"KC"},
+  {"fullName":"Caleb Durbin","year":2025,"k_percent":9.9,"bb_percent":5.9,"obp":0.334,"babip":0.265,"xwoba":0.312,"team":"MIA"},
+  {"fullName":"Nolan Schanuel","year":2025,"k_percent":12.6,"bb_percent":10.5,"obp":0.353,"babip":0.286,"xwoba":0.327,"team":"LAA"},
+  {"fullName":"Josh Jung","year":2025,"k_percent":25.2,"bb_percent":5.3,"obp":0.294,"babip":0.316,"xwoba":0.304,"team":"TEX"},
+  {"fullName":"Joey Ortiz","year":2025,"k_percent":14.6,"bb_percent":5.3,"obp":0.276,"babip":0.260,"xwoba":0.275,"team":"MIL"},
+  {"fullName":"Byron Buxton","year":2025,"k_percent":27.3,"bb_percent":7.6,"obp":0.327,"babip":0.302,"xwoba":0.350,"team":"MIN"},
+  {"fullName":"Mookie Betts","year":2025,"k_percent":10.3,"bb_percent":9.2,"obp":0.326,"babip":0.258,"xwoba":0.330,"team":"LAD"},
+  {"fullName":"Paul Goldschmidt","year":2025,"k_percent":18.7,"bb_percent":6.7,"obp":0.328,"babip":0.325,"xwoba":0.329,"team":"STL"},
+  {"fullName":"Willson Contreras","year":2025,"k_percent":25.2,"bb_percent":7.8,"obp":0.344,"babip":0.319,"xwoba":0.358,"team":"STL"},
+  {"fullName":"Julio Rodríguez","year":2025,"k_percent":21.4,"bb_percent":6.2,"obp":0.324,"babip":0.302,"xwoba":0.348,"team":"SEA"},
+  {"fullName":"Ke'Bryan Hayes","year":2025,"k_percent":19.5,"bb_percent":6.3,"obp":0.290,"babip":0.289,"xwoba":0.282,"team":"PIT"},
+  {"fullName":"Manny Machado","year":2025,"k_percent":19.3,"bb_percent":8.1,"obp":0.335,"babip":0.307,"xwoba":0.355,"team":"SD"},
+  {"fullName":"Heliot Ramos","year":2025,"k_percent":22.7,"bb_percent":7.5,"obp":0.328,"babip":0.309,"xwoba":0.320,"team":"SF"},
+  {"fullName":"Brandon Lowe","year":2025,"k_percent":26.9,"bb_percent":6.9,"obp":0.307,"babip":0.297,"xwoba":0.335,"team":"TB"},
+  {"fullName":"Brice Turang","year":2025,"k_percent":22.8,"bb_percent":10.0,"obp":0.359,"babip":0.356,"xwoba":0.335,"team":"MIL"},
+  {"fullName":"Jacob Wilson","year":2025,"k_percent":7.5,"bb_percent":5.2,"obp":0.355,"babip":0.317,"xwoba":0.304,"team":"OAK"},
+  {"fullName":"Trevor Story","year":2025,"k_percent":26.9,"bb_percent":5.0,"obp":0.308,"babip":0.330,"xwoba":0.311,"team":"BOS"},
+  {"fullName":"Carlos Correa","year":2025,"k_percent":19.3,"bb_percent":7.7,"obp":0.332,"babip":0.328,"xwoba":0.338,"team":"MIN"},
+  {"fullName":"Eugenio Suárez","year":2025,"k_percent":29.8,"bb_percent":7.0,"obp":0.298,"babip":0.243,"xwoba":0.320,"team":"ARI"},
+  {"fullName":"Eric Wagaman","year":2025,"k_percent":19.5,"bb_percent":6.2,"obp":0.296,"babip":0.296,"xwoba":0.315,"team":"MIA"},
+  {"fullName":"Michael Busch","year":2025,"k_percent":23.5,"bb_percent":9.5,"obp":0.343,"babip":0.292,"xwoba":0.378,"team":"CHC"},
+  {"fullName":"Yainer Diaz","year":2025,"k_percent":16.8,"bb_percent":3.5,"obp":0.284,"babip":0.277,"xwoba":0.326,"team":"HOU"},
+  {"fullName":"Gunnar Henderson","year":2025,"k_percent":21.0,"bb_percent":9.5,"obp":0.349,"babip":0.329,"xwoba":0.341,"team":"BAL"},
+  {"fullName":"Zach Neto","year":2025,"k_percent":26.9,"bb_percent":6.0,"obp":0.319,"babip":0.312,"xwoba":0.344,"team":"LAA"},
+  {"fullName":"Matt McLain","year":2025,"k_percent":28.9,"bb_percent":9.5,"obp":0.300,"babip":0.292,"xwoba":0.290,"team":"CIN"},
+  {"fullName":"Spencer Steer","year":2025,"k_percent":22.7,"bb_percent":9.0,"obp":0.312,"babip":0.277,"xwoba":0.293,"team":"CIN"},
+  {"fullName":"José Ramírez","year":2025,"k_percent":11.0,"bb_percent":9.8,"obp":0.360,"babip":0.279,"xwoba":0.342,"team":"CLE"},
+  {"fullName":"Jonathan India","year":2025,"k_percent":18.7,"bb_percent":9.5,"obp":0.323,"babip":0.279,"xwoba":0.315,"team":"CIN"},
+  {"fullName":"Salvador Perez","year":2025,"k_percent":19.5,"bb_percent":4.4,"obp":0.284,"babip":0.251,"xwoba":0.357,"team":"KC"},
+  {"fullName":"Gleyber Torres","year":2025,"k_percent":16.1,"bb_percent":13.5,"obp":0.358,"babip":0.284,"xwoba":0.363,"team":"DET"},
+  {"fullName":"Jackson Holliday","year":2025,"k_percent":21.6,"bb_percent":8.6,"obp":0.314,"babip":0.291,"xwoba":0.314,"team":"BAL"},
+  {"fullName":"Alec Burleson","year":2025,"k_percent":14.5,"bb_percent":7.1,"obp":0.343,"babip":0.312,"xwoba":0.345,"team":"STL"},
+  {"fullName":"Randy Arozarena","year":2025,"k_percent":26.9,"bb_percent":9.0,"obp":0.334,"babip":0.297,"xwoba":0.327,"team":"SEA"},
+  {"fullName":"Jorge Polanco","year":2025,"k_percent":15.6,"bb_percent":8.0,"obp":0.326,"babip":0.269,"xwoba":0.343,"team":"SEA"},
+  {"fullName":"Riley Greene","year":2025,"k_percent":30.7,"bb_percent":7.0,"obp":0.313,"babip":0.323,"xwoba":0.335,"team":"DET"},
+  {"fullName":"Xander Bogaerts","year":2025,"k_percent":17.0,"bb_percent":8.7,"obp":0.328,"babip":0.299,"xwoba":0.327,"team":"SD"},
+  {"fullName":"Brendan Donovan","year":2025,"k_percent":13.0,"bb_percent":8.2,"obp":0.353,"babip":0.315,"xwoba":0.346,"team":"STL"},
+  {"fullName":"Pete Alonso","year":2025,"k_percent":22.8,"bb_percent":8.6,"obp":0.347,"babip":0.305,"xwoba":0.386,"team":"NYM"},
+  {"fullName":"Josh Bell","year":2025,"k_percent":16.5,"bb_percent":10.7,"obp":0.325,"babip":0.247,"xwoba":0.359,"team":"MIA"},
+  {"fullName":"Gavin Lux","year":2025,"k_percent":22.7,"bb_percent":11.1,"obp":0.350,"babip":0.351,"xwoba":0.299,"team":"LAD"},
+  {"fullName":"Michael Harris II","year":2025,"k_percent":20.0,"bb_percent":2.5,"obp":0.268,"babip":0.281,"xwoba":0.315,"team":"ATL"},
+  {"fullName":"Ian Happ","year":2025,"k_percent":22.8,"bb_percent":13.1,"obp":0.342,"babip":0.287,"xwoba":0.354,"team":"CHC"},
+  {"fullName":"Vinnie Pasquantino","year":2025,"k_percent":15.7,"bb_percent":7.2,"obp":0.323,"babip":0.271,"xwoba":0.334,"team":"KC"},
+  {"fullName":"Jazz Chisholm Jr.","year":2025,"k_percent":27.9,"bb_percent":10.9,"obp":0.332,"babip":0.282,"xwoba":0.346,"team":"NYY"},
+  {"fullName":"Tyler Soderstrom","year":2025,"k_percent":22.6,"bb_percent":8.8,"obp":0.346,"babip":0.327,"xwoba":0.341,"team":"OAK"},
+  {"fullName":"J.P. Crawford","year":2025,"k_percent":18.7,"bb_percent":11.3,"obp":0.352,"babip":0.318,"xwoba":0.329,"team":"SEA"},
+  {"fullName":"Nick Castellanos","year":2025,"k_percent":22.6,"bb_percent":5.4,"obp":0.294,"babip":0.298,"xwoba":0.302,"team":"PHI"},
+  {"fullName":"Mike Yastrzemski","year":2025,"k_percent":19.4,"bb_percent":12.9,"obp":0.333,"babip":0.263,"xwoba":0.329,"team":"SF"},
+  {"fullName":"Geraldo Perdomo","year":2025,"k_percent":11.5,"bb_percent":13.1,"obp":0.389,"babip":0.303,"xwoba":0.356,"team":"ARI"},
+  {"fullName":"Lawrence Butler","year":2025,"k_percent":28.4,"bb_percent":9.4,"obp":0.306,"babip":0.304,"xwoba":0.304,"team":"OAK"},
+  {"fullName":"Ryan O'Hearn","year":2025,"k_percent":20.0,"bb_percent":10.7,"obp":0.366,"babip":0.330,"xwoba":0.343,"team":"BAL"},
+  {"fullName":"Vladimir Guerrero Jr.","year":2025,"k_percent":13.8,"bb_percent":11.9,"obp":0.381,"babip":0.313,"xwoba":0.384,"team":"TOR"},
+  {"fullName":"Bobby Witt Jr.","year":2025,"k_percent":18.2,"bb_percent":7.1,"obp":0.351,"babip":0.334,"xwoba":0.365,"team":"KC"},
+  {"fullName":"Agustín Ramírez","year":2025,"k_percent":19.3,"bb_percent":6.2,"obp":0.287,"babip":0.253,"xwoba":0.332,"team":"MIA"},
+  {"fullName":"Corbin Carroll","year":2025,"k_percent":23.8,"bb_percent":10.4,"obp":0.343,"babip":0.299,"xwoba":0.372,"team":"ARI"},
+  {"fullName":"Andy Pages","year":2025,"k_percent":21.6,"bb_percent":4.6,"obp":0.313,"babip":0.308,"xwoba":0.316,"team":"LAD"},
+  {"fullName":"Rafael Devers","year":2025,"k_percent":26.3,"bb_percent":15.4,"obp":0.372,"babip":0.307,"xwoba":0.367,"team":"BOS"},
+  {"fullName":"Teoscar Hernández","year":2025,"k_percent":24.5,"bb_percent":4.8,"obp":0.284,"babip":0.283,"xwoba":0.323,"team":"LAD"},
+  {"fullName":"Luis Arraez","year":2025,"k_percent":3.1,"bb_percent":5.0,"obp":0.327,"babip":0.289,"xwoba":0.303,"team":"SD"},
+  {"fullName":"Alejandro Kirk","year":2025,"k_percent":11.7,"bb_percent":9.5,"obp":0.348,"babip":0.292,"xwoba":0.359,"team":"TOR"},
+  {"fullName":"Nico Hoerner","year":2025,"k_percent":7.6,"bb_percent":6.0,"obp":0.345,"babip":0.313,"xwoba":0.322,"team":"CHC"},
+  {"fullName":"Brandon Nimmo","year":2025,"k_percent":21.6,"bb_percent":7.7,"obp":0.324,"babip":0.301,"xwoba":0.321,"team":"NYM"},
+  {"fullName":"TJ Friedl","year":2025,"k_percent":16.8,"bb_percent":11.8,"obp":0.364,"babip":0.301,"xwoba":0.300,"team":"CIN"},
+  {"fullName":"Ryan McMahon","year":2025,"k_percent":32.3,"bb_percent":11.9,"obp":0.312,"babip":0.294,"xwoba":0.322,"team":"COL"},
+  {"fullName":"Francisco Lindor","year":2025,"k_percent":17.9,"bb_percent":8.9,"obp":0.346,"babip":0.288,"xwoba":0.345,"team":"NYM"},
+  {"fullName":"Andrew McCutchen","year":2025,"k_percent":21.4,"bb_percent":12.2,"obp":0.333,"babip":0.289,"xwoba":0.333,"team":"PIT"},
+  {"fullName":"Christian Yelich","year":2025,"k_percent":25.9,"bb_percent":9.9,"obp":0.343,"babip":0.323,"xwoba":0.330,"team":"MIL"},
+  {"fullName":"Gavin Sheets","year":2025,"k_percent":19.6,"bb_percent":8.1,"obp":0.317,"babip":0.284,"xwoba":0.340,"team":"CWS"},
+  {"fullName":"Brent Rooker","year":2025,"k_percent":22.2,"bb_percent":9.3,"obp":0.335,"babip":0.302,"xwoba":0.351,"team":"OAK"},
+  {"fullName":"Jung Hoo Lee","year":2025,"k_percent":11.5,"bb_percent":7.6,"obp":0.327,"babip":0.291,"xwoba":0.321,"team":"SF"},
+  {"fullName":"Ozzie Albies","year":2025,"k_percent":14.1,"bb_percent":8.2,"obp":0.306,"babip":0.259,"xwoba":0.299,"team":"ATL"},
+  {"fullName":"Pete Crow-Armstrong","year":2025,"k_percent":24.0,"bb_percent":4.5,"obp":0.287,"babip":0.276,"xwoba":0.321,"team":"CHC"},
+  {"fullName":"George Springer","year":2025,"k_percent":18.9,"bb_percent":11.8,"obp":0.399,"babip":0.340,"xwoba":0.404,"team":"TOR"},
+  {"fullName":"Yandy Díaz","year":2025,"k_percent":14.1,"bb_percent":8.8,"obp":0.366,"babip":0.318,"xwoba":0.353,"team":"TB"},
+  {"fullName":"Trevor Larnach","year":2025,"k_percent":21.5,"bb_percent":9.3,"obp":0.323,"babip":0.295,"xwoba":0.318,"team":"MIN"},
+  {"fullName":"Miguel Vargas","year":2025,"k_percent":17.6,"bb_percent":9.8,"obp":0.316,"babip":0.261,"xwoba":0.319,"team":"CHC"},
+  {"fullName":"Josh Smith","year":2025,"k_percent":17.8,"bb_percent":9.8,"obp":0.335,"babip":0.295,"xwoba":0.310,"team":"TEX"},
+  {"fullName":"Ernie Clement","year":2025,"k_percent":10.4,"bb_percent":4.6,"obp":0.313,"babip":0.296,"xwoba":0.289,"team":"TOR"},
+  {"fullName":"Zach McKinstry","year":2025,"k_percent":21.7,"bb_percent":9.0,"obp":0.333,"babip":0.314,"xwoba":0.305,"team":"DET"},
+  {"fullName":"Addison Barger","year":2025,"k_percent":24.1,"bb_percent":7.2,"obp":0.301,"babip":0.284,"xwoba":0.331,"team":"TOR"},
+  {"fullName":"Luis García Jr.","year":2025,"k_percent":16.0,"bb_percent":5.1,"obp":0.289,"babip":0.270,"xwoba":0.339,"team":"HOU"},
+  {"fullName":"Otto Lopez","year":2025,"k_percent":13.8,"bb_percent":7.4,"obp":0.305,"babip":0.264,"xwoba":0.330,"team":"MIA"},
+  {"fullName":"Junior Caminero","year":2025,"k_percent":19.1,"bb_percent":6.3,"obp":0.311,"babip":0.260,"xwoba":0.346,"team":"TB"},
+  {"fullName":"Freddie Freeman","year":2025,"k_percent":20.4,"bb_percent":9.6,"obp":0.367,"babip":0.342,"xwoba":0.350,"team":"LAD"},
+  {"fullName":"James Wood","year":2025,"k_percent":32.1,"bb_percent":12.3,"obp":0.350,"babip":0.350,"xwoba":0.361,"team":"WSH"},
+  {"fullName":"Bo Bichette","year":2025,"k_percent":14.5,"bb_percent":6.4,"obp":0.357,"babip":0.342,"xwoba":0.353,"team":"TOR"},
+  {"fullName":"Bryson Stott","year":2025,"k_percent":16.3,"bb_percent":9.6,"obp":0.328,"babip":0.288,"xwoba":0.313,"team":"PHI"},
+  {"fullName":"Xavier Edwards","year":2025,"k_percent":14.2,"bb_percent":7.9,"obp":0.343,"babip":0.330,"xwoba":0.295,"team":"MIA"},
+  {"fullName":"Lenyn Sosa","year":2025,"k_percent":23.3,"bb_percent":3.3,"obp":0.293,"babip":0.309,"xwoba":0.326,"team":"CWS"},
+  {"fullName":"Juan Soto","year":2025,"k_percent":19.2,"bb_percent":17.8,"obp":0.396,"babip":0.270,"xwoba":0.429,"team":"NYM"},
+  {"fullName":"Spencer Torkelson","year":2025,"k_percent":26.0,"bb_percent":11.1,"obp":0.333,"babip":0.283,"xwoba":0.334,"team":"DET"},
+  {"fullName":"Lourdes Gurriel Jr.","year":2025,"k_percent":13.9,"bb_percent":5.7,"obp":0.295,"babip":0.254,"xwoba":0.315,"team":"ARI"},
+  {"fullName":"Jake Cronenworth","year":2025,"k_percent":20.8,"bb_percent":13.4,"obp":0.367,"babip":0.299,"xwoba":0.319,"team":"SD"},
+  {"fullName":"Cal Raleigh","year":2025,"k_percent":26.7,"bb_percent":13.8,"obp":0.359,"babip":0.248,"xwoba":0.371,"team":"SEA"},
+  {"fullName":"Jeremy Peña","year":2025,"k_percent":17.1,"bb_percent":6.4,"obp":0.363,"babip":0.345,"xwoba":0.334,"team":"HOU"},
+  {"fullName":"Wyatt Langford","year":2025,"k_percent":26.4,"bb_percent":12.9,"obp":0.344,"babip":0.299,"xwoba":0.346,"team":"TEX"},
+  {"fullName":"Ketel Marte","year":2025,"k_percent":14.9,"bb_percent":11.5,"obp":0.376,"babip":0.290,"xwoba":0.390,"team":"ARI"},
+  {"fullName":"Dansby Swanson","year":2025,"k_percent":26.0,"bb_percent":7.3,"obp":0.300,"babip":0.298,"xwoba":0.345,"team":"CHC"},
+  {"fullName":"Luis Rengifo","year":2025,"k_percent":19.2,"bb_percent":6.1,"obp":0.287,"babip":0.281,"xwoba":0.302,"team":"LAA"},
+  {"fullName":"Shea Langeliers","year":2025,"k_percent":19.7,"bb_percent":6.9,"obp":0.325,"babip":0.290,"xwoba":0.328,"team":"OAK"},
+  {"fullName":"Matt Olson","year":2025,"k_percent":24.3,"bb_percent":12.6,"obp":0.366,"babip":0.333,"xwoba":0.360,"team":"ATL"},
+  {"fullName":"Nathaniel Lowe","year":2025,"k_percent":26.1,"bb_percent":10.2,"obp":0.307,"babip":0.285,"xwoba":0.303,"team":"TEX"},
+  {"fullName":"Trea Turner","year":2025,"k_percent":16.7,"bb_percent":6.7,"obp":0.355,"babip":0.350,"xwoba":0.321,"team":"PHI"},
+  {"fullName":"Anthony Volpe","year":2025,"k_percent":25.2,"bb_percent":7.2,"obp":0.272,"babip":0.252,"xwoba":0.301,"team":"NYY"},
+  {"fullName":"Oneil Cruz","year":2025,"k_percent":32.0,"bb_percent":11.8,"obp":0.298,"babip":0.262,"xwoba":0.324,"team":"PIT"},
+  {"fullName":"Chase Meidroth","year":2025,"k_percent":14.3,"bb_percent":8.9,"obp":0.329,"babip":0.291,"xwoba":0.300,"team":"CIN"},
+  {"fullName":"Bryce Harper","year":2025,"k_percent":20.9,"bb_percent":12.1,"obp":0.357,"babip":0.292,"xwoba":0.368,"team":"PHI"},
+  {"fullName":"Alex Bregman","year":2025,"k_percent":15.4,"bb_percent":11.0,"obp":0.331,"babip":0.271,"xwoba":0.328,"team":"BOS"},
+  // 2026
+  {"fullName":"Nasim Nuñez","year":2026,"k_percent":20.2,"bb_percent":11.1,"obp":0.299,"babip":0.262,"xwoba":0.270,"team":"WSH"},
+  {"fullName":"Aaron Judge","year":2026,"k_percent":26.8,"bb_percent":16.5,"obp":0.389,"babip":0.259,"xwoba":0.454,"team":"NYY"},
+  {"fullName":"Kyle Tucker","year":2026,"k_percent":21.6,"bb_percent":11.2,"obp":0.320,"babip":0.284,"xwoba":0.311,"team":"CHC"},
+  {"fullName":"Brayan Rocchio","year":2026,"k_percent":10.4,"bb_percent":9.4,"obp":0.352,"babip":0.278,"xwoba":0.317,"team":"CLE"},
+  {"fullName":"Daylen Lile","year":2026,"k_percent":15.0,"bb_percent":9.4,"obp":0.346,"babip":0.312,"xwoba":0.357,"team":"COL"},
+  {"fullName":"Matt McLain","year":2026,"k_percent":24.0,"bb_percent":14.9,"obp":0.339,"babip":0.271,"xwoba":0.339,"team":"CIN"},
+  {"fullName":"Alec Burleson","year":2026,"k_percent":12.5,"bb_percent":10.8,"obp":0.333,"babip":0.270,"xwoba":0.365,"team":"STL"},
+  {"fullName":"Andrew Benintendi","year":2026,"k_percent":35.9,"bb_percent":5.4,"obp":0.250,"babip":0.308,"xwoba":0.289,"team":"CWS"},
+  {"fullName":"Kerry Carpenter","year":2026,"k_percent":34.8,"bb_percent":10.1,"obp":0.326,"babip":0.293,"xwoba":0.301,"team":"DET"},
+  {"fullName":"Josh Naylor","year":2026,"k_percent":17.1,"bb_percent":9.4,"obp":0.282,"babip":0.220,"xwoba":0.314,"team":"CLE"},
+  {"fullName":"Oneil Cruz","year":2026,"k_percent":35.2,"bb_percent":7.4,"obp":0.320,"babip":0.344,"xwoba":0.365,"team":"PIT"},
+  {"fullName":"Jorge Soler","year":2026,"k_percent":31.9,"bb_percent":10.6,"obp":0.327,"babip":0.286,"xwoba":0.331,"team":"MIA"},
+  {"fullName":"Spencer Horwitz","year":2026,"k_percent":16.7,"bb_percent":14.4,"obp":0.367,"babip":0.288,"xwoba":0.302,"team":"TOR"},
+  {"fullName":"Corey Seager","year":2026,"k_percent":25.6,"bb_percent":11.6,"obp":0.306,"babip":0.232,"xwoba":0.336,"team":"TEX"},
+  {"fullName":"Jacob Wilson","year":2026,"k_percent":11.1,"bb_percent":0.9,"obp":0.282,"babip":0.297,"xwoba":0.262,"team":"OAK"},
+  {"fullName":"Christian Walker","year":2026,"k_percent":18.6,"bb_percent":11.0,"obp":0.373,"babip":0.307,"xwoba":0.367,"team":"HOU"},
+  {"fullName":"Alec Bohm","year":2026,"k_percent":17.3,"bb_percent":7.3,"obp":0.218,"babip":0.163,"xwoba":0.271,"team":"PHI"},
+  {"fullName":"Cody Bellinger","year":2026,"k_percent":13.3,"bb_percent":15.0,"obp":0.350,"babip":0.253,"xwoba":0.366,"team":"CHC"},
+  {"fullName":"Matt Wallner","year":2026,"k_percent":36.8,"bb_percent":8.5,"obp":0.274,"babip":0.255,"xwoba":0.292,"team":"MIN"},
+  {"fullName":"Nico Hoerner","year":2026,"k_percent":10.3,"bb_percent":9.6,"obp":0.375,"babip":0.304,"xwoba":0.348,"team":"CHC"},
+  {"fullName":"Marcus Semien","year":2026,"k_percent":20.9,"bb_percent":6.4,"obp":0.275,"babip":0.273,"xwoba":0.287,"team":"TEX"},
+  {"fullName":"Xavier Edwards","year":2026,"k_percent":12.0,"bb_percent":14.4,"obp":0.435,"babip":0.389,"xwoba":0.371,"team":"MIA"},
+  {"fullName":"Nolan Schanuel","year":2026,"k_percent":15.7,"bb_percent":8.3,"obp":0.298,"babip":0.250,"xwoba":0.296,"team":"LAA"},
+  {"fullName":"Willy Adames","year":2026,"k_percent":30.8,"bb_percent":4.3,"obp":0.248,"babip":0.278,"xwoba":0.273,"team":"SF"},
+  {"fullName":"Jarren Duran","year":2026,"k_percent":25.2,"bb_percent":6.8,"obp":0.243,"babip":0.235,"xwoba":0.280,"team":"BOS"},
+  {"fullName":"Teoscar Hernández","year":2026,"k_percent":29.5,"bb_percent":9.5,"obp":0.314,"babip":0.317,"xwoba":0.325,"team":"LAD"},
+  {"fullName":"Jackson Merrill","year":2026,"k_percent":25.0,"bb_percent":7.5,"obp":0.280,"babip":0.267,"xwoba":0.304,"team":"SD"},
+  {"fullName":"Angel Martínez","year":2026,"k_percent":19.4,"bb_percent":3.2,"obp":0.315,"babip":0.297,"xwoba":0.334,"team":"CLE"},
+  {"fullName":"Taylor Ward","year":2026,"k_percent":14.4,"bb_percent":15.9,"obp":0.424,"babip":0.367,"xwoba":0.380,"team":"LAA"},
+  {"fullName":"Geraldo Perdomo","year":2026,"k_percent":12.7,"bb_percent":13.7,"obp":0.350,"babip":0.278,"xwoba":0.312,"team":"ARI"},
+  {"fullName":"Cole Young","year":2026,"k_percent":22.9,"bb_percent":9.3,"obp":0.339,"babip":0.320,"xwoba":0.343,"team":"SEA"},
+  {"fullName":"Ozzie Albies","year":2026,"k_percent":12.1,"bb_percent":5.6,"obp":0.355,"babip":0.323,"xwoba":0.298,"team":"ATL"},
+  {"fullName":"Jake Cronenworth","year":2026,"k_percent":20.2,"bb_percent":13.1,"obp":0.283,"babip":0.190,"xwoba":0.310,"team":"SD"},
+  {"fullName":"Andrés Giménez","year":2026,"k_percent":16.0,"bb_percent":4.0,"obp":0.313,"babip":0.316,"xwoba":0.270,"team":"CLE"},
+  {"fullName":"Bryce Harper","year":2026,"k_percent":17.6,"bb_percent":11.8,"obp":0.345,"babip":0.269,"xwoba":0.399,"team":"PHI"},
+  {"fullName":"Luis Robert Jr.","year":2026,"k_percent":17.3,"bb_percent":13.3,"obp":0.327,"babip":0.258,"xwoba":0.324,"team":"CWS"},
+  {"fullName":"Carter Jensen","year":2026,"k_percent":26.6,"bb_percent":10.6,"obp":0.351,"babip":0.308,"xwoba":0.342,"team":"KC"},
+  {"fullName":"Michael Busch","year":2026,"k_percent":23.0,"bb_percent":9.8,"obp":0.287,"babip":0.253,"xwoba":0.278,"team":"CHC"},
+  {"fullName":"Junior Caminero","year":2026,"k_percent":15.9,"bb_percent":10.3,"obp":0.333,"babip":0.247,"xwoba":0.363,"team":"TB"},
+  {"fullName":"CJ Abrams","year":2026,"k_percent":16.9,"bb_percent":11.0,"obp":0.381,"babip":0.264,"xwoba":0.386,"team":"WSH"},
+  {"fullName":"Kyle Karros","year":2026,"k_percent":19.2,"bb_percent":18.2,"obp":0.333,"babip":0.230,"xwoba":0.358,"team":"LAD"},
+  {"fullName":"J.P. Crawford","year":2026,"k_percent":17.6,"bb_percent":17.6,"obp":0.341,"babip":0.214,"xwoba":0.365,"team":"SEA"},
+  {"fullName":"Bobby Witt Jr.","year":2026,"k_percent":16.8,"bb_percent":11.2,"obp":0.368,"babip":0.348,"xwoba":0.383,"team":"KC"},
+  {"fullName":"Riley Greene","year":2026,"k_percent":24.2,"bb_percent":14.2,"obp":0.400,"babip":0.394,"xwoba":0.401,"team":"DET"},
+  {"fullName":"Jeremiah Jackson","year":2026,"k_percent":22.6,"bb_percent":2.2,"obp":0.290,"babip":0.297,"xwoba":0.310,"team":"OAK"},
+  {"fullName":"Gunnar Henderson","year":2026,"k_percent":31.1,"bb_percent":8.3,"obp":0.280,"babip":0.229,"xwoba":0.321,"team":"BAL"},
+  {"fullName":"Julio Rodríguez","year":2026,"k_percent":23.1,"bb_percent":9.2,"obp":0.323,"babip":0.310,"xwoba":0.317,"team":"SEA"},
+  {"fullName":"Corbin Carroll","year":2026,"k_percent":25.7,"bb_percent":15.2,"obp":0.400,"babip":0.379,"xwoba":0.374,"team":"ARI"},
+  {"fullName":"Luke Keaschall","year":2026,"k_percent":15.1,"bb_percent":5.9,"obp":0.269,"babip":0.250,"xwoba":0.276,"team":"MIN"},
+  {"fullName":"Logan O'Hoppe","year":2026,"k_percent":24.7,"bb_percent":11.8,"obp":0.323,"babip":0.273,"xwoba":0.294,"team":"LAA"},
+  {"fullName":"Oswald Peraza","year":2026,"k_percent":24.7,"bb_percent":7.9,"obp":0.352,"babip":0.340,"xwoba":0.339,"team":"NYY"},
+  {"fullName":"Colson Montgomery","year":2026,"k_percent":30.3,"bb_percent":8.4,"obp":0.336,"babip":0.271,"xwoba":0.333,"team":"CWS"},
+  {"fullName":"Wilyer Abreu","year":2026,"k_percent":16.9,"bb_percent":8.5,"obp":0.364,"babip":0.345,"xwoba":0.378,"team":"BOS"},
+  {"fullName":"JJ Wetherholt","year":2026,"k_percent":18.0,"bb_percent":11.7,"obp":0.359,"babip":0.244,"xwoba":0.359,"team":"STL"},
+  {"fullName":"Jacob Young","year":2026,"k_percent":15.6,"bb_percent":4.2,"obp":0.284,"babip":0.274,"xwoba":0.321,"team":"WSH"},
+  {"fullName":"Josh Jung","year":2026,"k_percent":16.3,"bb_percent":8.7,"obp":0.375,"babip":0.342,"xwoba":0.366,"team":"TEX"},
+  {"fullName":"Pete Alonso","year":2026,"k_percent":26.0,"bb_percent":12.2,"obp":0.301,"babip":0.250,"xwoba":0.319,"team":"NYM"},
+  {"fullName":"Steven Kwan","year":2026,"k_percent":12.4,"bb_percent":9.9,"obp":0.300,"babip":0.242,"xwoba":0.284,"team":"CLE"},
+  {"fullName":"Drake Baldwin","year":2026,"k_percent":19.4,"bb_percent":9.7,"obp":0.388,"babip":0.349,"xwoba":0.403,"team":"ATL"},
+  {"fullName":"Eugenio Suárez","year":2026,"k_percent":30.0,"bb_percent":9.0,"obp":0.300,"babip":0.310,"xwoba":0.276,"team":"ARI"},
+  {"fullName":"Owen Caissie","year":2026,"k_percent":43.3,"bb_percent":5.6,"obp":0.256,"babip":0.349,"xwoba":0.280,"team":"CHC"},
+  {"fullName":"Jac Caglianone","year":2026,"k_percent":30.0,"bb_percent":8.9,"obp":0.344,"babip":0.373,"xwoba":0.355,"team":"KC"},
+  {"fullName":"Jazz Chisholm Jr.","year":2026,"k_percent":29.2,"bb_percent":9.7,"obp":0.301,"babip":0.292,"xwoba":0.268,"team":"NYY"},
+  {"fullName":"Jose Altuve","year":2026,"k_percent":18.3,"bb_percent":13.3,"obp":0.358,"babip":0.304,"xwoba":0.330,"team":"HOU"},
+  {"fullName":"Jakob Marsee","year":2026,"k_percent":20.6,"bb_percent":13.7,"obp":0.313,"babip":0.241,"xwoba":0.289,"team":"SD"},
+  {"fullName":"TJ Friedl","year":2026,"k_percent":21.6,"bb_percent":9.0,"obp":0.278,"babip":0.239,"xwoba":0.249,"team":"CIN"},
+  {"fullName":"Will Smith","year":2026,"k_percent":17.0,"bb_percent":9.6,"obp":0.319,"babip":0.273,"xwoba":0.344,"team":"LAD"},
+  {"fullName":"Shea Langeliers","year":2026,"k_percent":25.4,"bb_percent":8.2,"obp":0.361,"babip":0.356,"xwoba":0.386,"team":"OAK"},
+  {"fullName":"Byron Buxton","year":2026,"k_percent":28.3,"bb_percent":6.7,"obp":0.292,"babip":0.271,"xwoba":0.305,"team":"MIN"},
+  {"fullName":"Lawrence Butler","year":2026,"k_percent":26.3,"bb_percent":9.5,"obp":0.263,"babip":0.237,"xwoba":0.300,"team":"OAK"},
+  {"fullName":"James Wood","year":2026,"k_percent":31.2,"bb_percent":19.9,"obp":0.404,"babip":0.298,"xwoba":0.446,"team":"WSH"},
+  {"fullName":"Elly De La Cruz","year":2026,"k_percent":28.6,"bb_percent":10.3,"obp":0.349,"babip":0.324,"xwoba":0.388,"team":"CIN"},
+  {"fullName":"Evan Carter","year":2026,"k_percent":24.0,"bb_percent":14.4,"obp":0.327,"babip":0.246,"xwoba":0.325,"team":"TEX"},
+  {"fullName":"Chase Meidroth","year":2026,"k_percent":21.7,"bb_percent":10.8,"obp":0.342,"babip":0.338,"xwoba":0.305,"team":"CIN"},
+  {"fullName":"Brady House","year":2026,"k_percent":31.8,"bb_percent":7.3,"obp":0.291,"babip":0.328,"xwoba":0.300,"team":"WSH"},
+  {"fullName":"TJ Rumfield","year":2026,"k_percent":15.9,"bb_percent":9.7,"obp":0.327,"babip":0.275,"xwoba":0.342,"team":"SF"},
+  {"fullName":"Roman Anthony","year":2026,"k_percent":27.4,"bb_percent":17.0,"obp":0.358,"babip":0.316,"xwoba":0.351,"team":"BOS"},
+  {"fullName":"Fernando Tatis Jr.","year":2026,"k_percent":24.4,"bb_percent":10.6,"obp":0.336,"babip":0.346,"xwoba":0.358,"team":"SD"},
+  {"fullName":"Cam Smith","year":2026,"k_percent":26.1,"bb_percent":11.3,"obp":0.316,"babip":0.273,"xwoba":0.349,"team":"BOS"},
+  {"fullName":"Ryan O'Hearn","year":2026,"k_percent":17.7,"bb_percent":12.4,"obp":0.407,"babip":0.356,"xwoba":0.394,"team":"BAL"},
+  {"fullName":"Marcell Ozuna","year":2026,"k_percent":26.7,"bb_percent":6.9,"obp":0.228,"babip":0.203,"xwoba":0.304,"team":"ATL"},
+  {"fullName":"Maikel Garcia","year":2026,"k_percent":17.9,"bb_percent":10.7,"obp":0.339,"babip":0.308,"xwoba":0.339,"team":"KC"},
+  {"fullName":"Luis Arraez","year":2026,"k_percent":3.5,"bb_percent":5.2,"obp":0.345,"babip":0.320,"xwoba":0.315,"team":"SD"},
+  {"fullName":"Dillon Dingler","year":2026,"k_percent":16.7,"bb_percent":6.3,"obp":0.319,"babip":0.238,"xwoba":0.437,"team":"DET"},
+  {"fullName":"Caleb Durbin","year":2026,"k_percent":14.4,"bb_percent":9.6,"obp":0.269,"babip":0.197,"xwoba":0.276,"team":"MIA"},
+  {"fullName":"Ezequiel Tovar","year":2026,"k_percent":30.0,"bb_percent":2.7,"obp":0.236,"babip":0.282,"xwoba":0.283,"team":"COL"},
+  {"fullName":"Iván Herrera","year":2026,"k_percent":14.8,"bb_percent":15.6,"obp":0.398,"babip":0.247,"xwoba":0.395,"team":"STL"},
+  {"fullName":"Ceddanne Rafaela","year":2026,"k_percent":21.8,"bb_percent":5.9,"obp":0.347,"babip":0.353,"xwoba":0.304,"team":"BOS"},
+  {"fullName":"Randy Arozarena","year":2026,"k_percent":21.4,"bb_percent":10.3,"obp":0.373,"babip":0.358,"xwoba":0.338,"team":"SEA"},
+  {"fullName":"Miguel Vargas","year":2026,"k_percent":16.0,"bb_percent":16.8,"obp":0.352,"babip":0.197,"xwoba":0.374,"team":"CHC"},
+  {"fullName":"Mike Trout","year":2026,"k_percent":19.3,"bb_percent":22.2,"obp":0.422,"babip":0.235,"xwoba":0.490,"team":"LAA"},
+  {"fullName":"Ian Happ","year":2026,"k_percent":29.8,"bb_percent":13.7,"obp":0.347,"babip":0.290,"xwoba":0.330,"team":"CHC"},
+  {"fullName":"Otto Lopez","year":2026,"k_percent":19.5,"bb_percent":5.1,"obp":0.356,"babip":0.369,"xwoba":0.347,"team":"MIA"},
+  {"fullName":"Mauricio Dubón","year":2026,"k_percent":17.9,"bb_percent":5.7,"obp":0.330,"babip":0.333,"xwoba":0.303,"team":"HOU"},
+  {"fullName":"Bo Bichette","year":2026,"k_percent":22.0,"bb_percent":4.9,"obp":0.268,"babip":0.292,"xwoba":0.309,"team":"TOR"},
+  {"fullName":"Luis García Jr.","year":2026,"k_percent":14.6,"bb_percent":4.2,"obp":0.281,"babip":0.286,"xwoba":0.324,"team":"HOU"},
+  {"fullName":"Kevin McGonigle","year":2026,"k_percent":12.2,"bb_percent":13.0,"obp":0.423,"babip":0.371,"xwoba":0.423,"team":"DET"},
+  {"fullName":"Jeff McNeil","year":2026,"k_percent":12.5,"bb_percent":8.3,"obp":0.358,"babip":0.319,"xwoba":0.340,"team":"NYM"},
+  {"fullName":"William Contreras","year":2026,"k_percent":11.8,"bb_percent":10.0,"obp":0.336,"babip":0.286,"xwoba":0.330,"team":"MIL"},
+  {"fullName":"Daulton Varsho","year":2026,"k_percent":16.5,"bb_percent":8.2,"obp":0.309,"babip":0.261,"xwoba":0.300,"team":"TOR"},
+  {"fullName":"Rafael Devers","year":2026,"k_percent":30.8,"bb_percent":5.1,"obp":0.256,"babip":0.301,"xwoba":0.269,"team":"BOS"},
+  {"fullName":"Carlos Correa","year":2026,"k_percent":16.1,"bb_percent":13.4,"obp":0.375,"babip":0.325,"xwoba":0.370,"team":"MIN"},
+  {"fullName":"Jordan Walker","year":2026,"k_percent":32.2,"bb_percent":10.4,"obp":0.357,"babip":0.351,"xwoba":0.388,"team":"STL"},
+  {"fullName":"Brandon Marsh","year":2026,"k_percent":20.8,"bb_percent":4.2,"obp":0.323,"babip":0.338,"xwoba":0.337,"team":"PHI"},
+  {"fullName":"Brooks Lee","year":2026,"k_percent":18.0,"bb_percent":8.0,"obp":0.310,"babip":0.250,"xwoba":0.274,"team":"MIN"},
+  {"fullName":"Michael Harris II","year":2026,"k_percent":17.0,"bb_percent":6.0,"obp":0.360,"babip":0.338,"xwoba":0.458,"team":"ATL"},
+  {"fullName":"Matt Olson","year":2026,"k_percent":23.7,"bb_percent":11.5,"obp":0.374,"babip":0.338,"xwoba":0.385,"team":"ATL"},
+  {"fullName":"Brandon Lowe","year":2026,"k_percent":24.5,"bb_percent":11.8,"obp":0.336,"babip":0.258,"xwoba":0.340,"team":"TB"},
+  {"fullName":"Jesús Sánchez","year":2026,"k_percent":19.6,"bb_percent":5.4,"obp":0.315,"babip":0.286,"xwoba":0.375,"team":"MIA"},
+  {"fullName":"Ramón Laureano","year":2026,"k_percent":27.8,"bb_percent":8.7,"obp":0.322,"babip":0.324,"xwoba":0.340,"team":"ATL"},
+  {"fullName":"Isaac Paredes","year":2026,"k_percent":17.3,"bb_percent":8.2,"obp":0.327,"babip":0.258,"xwoba":0.287,"team":"HOU"},
+  {"fullName":"Xander Bogaerts","year":2026,"k_percent":12.3,"bb_percent":10.5,"obp":0.360,"babip":0.298,"xwoba":0.365,"team":"SD"},
+  {"fullName":"Pete Crow-Armstrong","year":2026,"k_percent":29.4,"bb_percent":6.7,"obp":0.305,"babip":0.347,"xwoba":0.270,"team":"CHC"},
+  {"fullName":"Freddie Freeman","year":2026,"k_percent":11.8,"bb_percent":9.2,"obp":0.345,"babip":0.289,"xwoba":0.401,"team":"LAD"},
+  {"fullName":"Yoán Moncada","year":2026,"k_percent":32.3,"bb_percent":16.1,"obp":0.344,"babip":0.279,"xwoba":0.294,"team":"CWS"},
+  {"fullName":"Vinnie Pasquantino","year":2026,"k_percent":20.0,"bb_percent":12.5,"obp":0.267,"babip":0.169,"xwoba":0.291,"team":"KC"},
+  {"fullName":"Bryan Reynolds","year":2026,"k_percent":26.6,"bb_percent":17.2,"obp":0.375,"babip":0.313,"xwoba":0.343,"team":"PIT"},
+  {"fullName":"Ketel Marte","year":2026,"k_percent":17.5,"bb_percent":7.9,"obp":0.298,"babip":0.259,"xwoba":0.365,"team":"ARI"},
+  {"fullName":"Shohei Ohtani","year":2026,"k_percent":23.9,"bb_percent":14.9,"obp":0.398,"babip":0.333,"xwoba":0.413,"team":"LAD"},
+  {"fullName":"Troy Johnston","year":2026,"k_percent":20.4,"bb_percent":7.1,"obp":0.371,"babip":0.388,"xwoba":0.329,"team":"MIA"},
+  {"fullName":"Jake Bauers","year":2026,"k_percent":21.1,"bb_percent":7.4,"obp":0.316,"babip":0.286,"xwoba":0.339,"team":"MIL"},
+  {"fullName":"Josh Smith","year":2026,"k_percent":17.0,"bb_percent":13.8,"obp":0.319,"babip":0.250,"xwoba":0.309,"team":"TEX"},
+  {"fullName":"Francisco Alvarez","year":2026,"k_percent":20.2,"bb_percent":10.1,"obp":0.333,"babip":0.259,"xwoba":0.369,"team":"NYM"},
+  {"fullName":"Trea Turner","year":2026,"k_percent":18.4,"bb_percent":9.6,"obp":0.304,"babip":0.264,"xwoba":0.292,"team":"PHI"},
+  {"fullName":"Max Muncy","year":2026,"k_percent":25.9,"bb_percent":13.0,"obp":0.389,"babip":0.333,"xwoba":0.419,"team":"LAD"},
+  {"fullName":"Nick Kurtz","year":2026,"k_percent":32.0,"bb_percent":24.0,"obp":0.424,"babip":0.360,"xwoba":0.424,"team":"OAK"},
+  {"fullName":"Jake Burger","year":2026,"k_percent":29.8,"bb_percent":4.1,"obp":0.264,"babip":0.284,"xwoba":0.283,"team":"MIA"},
+  {"fullName":"Salvador Perez","year":2026,"k_percent":22.1,"bb_percent":3.5,"obp":0.221,"babip":0.203,"xwoba":0.274,"team":"KC"},
+  {"fullName":"Jo Adell","year":2026,"k_percent":19.8,"bb_percent":3.1,"obp":0.305,"babip":0.301,"xwoba":0.318,"team":"LAA"},
+  {"fullName":"Ronald Acuña Jr.","year":2026,"k_percent":18.9,"bb_percent":13.6,"obp":0.356,"babip":0.286,"xwoba":0.387,"team":"ATL"},
+  {"fullName":"Vladimir Guerrero Jr.","year":2026,"k_percent":12.7,"bb_percent":11.9,"obp":0.415,"babip":0.372,"xwoba":0.389,"team":"TOR"},
+  {"fullName":"Francisco Lindor","year":2026,"k_percent":18.1,"bb_percent":10.5,"obp":0.314,"babip":0.264,"xwoba":0.341,"team":"NYM"},
+  {"fullName":"Spencer Steer","year":2026,"k_percent":27.3,"bb_percent":7.1,"obp":0.293,"babip":0.259,"xwoba":0.349,"team":"CIN"},
+  {"fullName":"Munetaka Murakami","year":2026,"k_percent":32.5,"bb_percent":17.5,"obp":0.373,"babip":0.255,"xwoba":0.403,"team":"LAD"},
+  {"fullName":"Tyler Soderstrom","year":2026,"k_percent":18.9,"bb_percent":11.5,"obp":0.303,"babip":0.244,"xwoba":0.333,"team":"OAK"},
+  {"fullName":"Willson Contreras","year":2026,"k_percent":29.2,"bb_percent":11.7,"obp":0.375,"babip":0.322,"xwoba":0.393,"team":"STL"},
+  {"fullName":"Connor Norby","year":2026,"k_percent":26.7,"bb_percent":9.9,"obp":0.337,"babip":0.298,"xwoba":0.308,"team":"MIA"},
+  {"fullName":"Mike Yastrzemski","year":2026,"k_percent":26.6,"bb_percent":8.5,"obp":0.266,"babip":0.267,"xwoba":0.253,"team":"SF"},
+  {"fullName":"Heliot Ramos","year":2026,"k_percent":30.8,"bb_percent":5.8,"obp":0.308,"babip":0.365,"xwoba":0.336,"team":"SF"},
+  {"fullName":"Max Muncy","year":2026,"k_percent":35.6,"bb_percent":5.8,"obp":0.308,"babip":0.364,"xwoba":0.303,"team":"LAD"},
+  {"fullName":"Kyle Schwarber","year":2026,"k_percent":32.0,"bb_percent":15.2,"obp":0.344,"babip":0.208,"xwoba":0.373,"team":"PHI"},
+  {"fullName":"Yandy Díaz","year":2026,"k_percent":12.0,"bb_percent":10.4,"obp":0.424,"babip":0.352,"xwoba":0.378,"team":"TB"},
+  {"fullName":"Austin Riley","year":2026,"k_percent":20.2,"bb_percent":9.7,"obp":0.298,"babip":0.244,"xwoba":0.310,"team":"ATL"},
+  {"fullName":"Andy Pages","year":2026,"k_percent":21.7,"bb_percent":7.0,"obp":0.374,"babip":0.382,"xwoba":0.361,"team":"LAD"},
+  {"fullName":"Brandon Nimmo","year":2026,"k_percent":19.7,"bb_percent":8.3,"obp":0.348,"babip":0.326,"xwoba":0.365,"team":"NYM"},
+  {"fullName":"Liam Hicks","year":2026,"k_percent":8.0,"bb_percent":5.0,"obp":0.350,"babip":0.278,"xwoba":0.358,"team":"CWS"},
+  {"fullName":"Cal Raleigh","year":2026,"k_percent":28.8,"bb_percent":10.6,"obp":0.288,"babip":0.233,"xwoba":0.334,"team":"SEA"},
+  {"fullName":"Chase DeLauter","year":2026,"k_percent":11.1,"bb_percent":12.0,"obp":0.333,"babip":0.231,"xwoba":0.366,"team":"CLE"},
+  {"fullName":"Sal Frelick","year":2026,"k_percent":13.3,"bb_percent":12.2,"obp":0.302,"babip":0.217,"xwoba":0.279,"team":"MIL"},
+  {"fullName":"Trevor Story","year":2026,"k_percent":30.9,"bb_percent":4.9,"obp":0.228,"babip":0.260,"xwoba":0.251,"team":"BOS"},
+  {"fullName":"Kyle Manzardo","year":2026,"k_percent":33.7,"bb_percent":9.0,"obp":0.292,"babip":0.313,"xwoba":0.295,"team":"CLE"},
+  {"fullName":"Yordan Alvarez","year":2026,"k_percent":8.5,"bb_percent":14.7,"obp":0.465,"babip":0.318,"xwoba":0.541,"team":"HOU"},
+  {"fullName":"Matt Chapman","year":2026,"k_percent":18.6,"bb_percent":9.3,"obp":0.356,"babip":0.349,"xwoba":0.293,"team":"SF"},
+  {"fullName":"Dansby Swanson","year":2026,"k_percent":23.1,"bb_percent":16.5,"obp":0.339,"babip":0.212,"xwoba":0.348,"team":"CHC"},
+  {"fullName":"Spencer Torkelson","year":2026,"k_percent":28.0,"bb_percent":15.9,"obp":0.364,"babip":0.296,"xwoba":0.392,"team":"DET"},
+  {"fullName":"Jung Hoo Lee","year":2026,"k_percent":12.8,"bb_percent":7.3,"obp":0.358,"babip":0.341,"xwoba":0.342,"team":"SF"},
+  {"fullName":"Nolan Arenado","year":2026,"k_percent":19.8,"bb_percent":4.2,"obp":0.313,"babip":0.319,"xwoba":0.302,"team":"STL"},
+  {"fullName":"Zach Neto","year":2026,"k_percent":29.1,"bb_percent":14.2,"obp":0.355,"babip":0.324,"xwoba":0.332,"team":"LAA"},
+  {"fullName":"Kazuma Okamoto","year":2026,"k_percent":31.5,"bb_percent":10.8,"obp":0.306,"babip":0.288,"xwoba":0.331,"team":"SF"},
+  {"fullName":"José Ramírez","year":2026,"k_percent":13.1,"bb_percent":16.2,"obp":0.354,"babip":0.221,"xwoba":0.400,"team":"CLE"},
+  {"fullName":"Nolan Gorman","year":2026,"k_percent":28.2,"bb_percent":9.7,"obp":0.291,"babip":0.279,"xwoba":0.269,"team":"STL"},
+  {"fullName":"Agustín Ramírez","year":2026,"k_percent":21.2,"bb_percent":8.0,"obp":0.301,"babip":0.286,"xwoba":0.279,"team":"MIA"},
+  {"fullName":"Hunter Goodman","year":2026,"k_percent":37.7,"bb_percent":7.5,"obp":0.340,"babip":0.375,"xwoba":0.326,"team":"COL"},
+  {"fullName":"Masyn Winn","year":2026,"k_percent":21.2,"bb_percent":9.1,"obp":0.333,"babip":0.318,"xwoba":0.293,"team":"STL"},
+  {"fullName":"Cedric Mullins","year":2026,"k_percent":20.6,"bb_percent":5.2,"obp":0.200,"babip":0.152,"xwoba":0.217,"team":"BAL"},
+  {"fullName":"Giancarlo Stanton","year":2026,"k_percent":30.2,"bb_percent":6.3,"obp":0.302,"babip":0.345,"xwoba":0.326,"team":"NYY"},
+  {"fullName":"Gleyber Torres","year":2026,"k_percent":17.1,"bb_percent":17.1,"obp":0.382,"babip":0.295,"xwoba":0.343,"team":"DET"},
+  {"fullName":"Jonathan Aranda","year":2026,"k_percent":23.4,"bb_percent":15.3,"obp":0.347,"babip":0.235,"xwoba":0.360,"team":"TB"},
+  {"fullName":"Adolis García","year":2026,"k_percent":28.6,"bb_percent":8.0,"obp":0.304,"babip":0.303,"xwoba":0.301,"team":"TEX"},
+  {"fullName":"Chandler Simpson","year":2026,"k_percent":8.3,"bb_percent":5.0,"obp":0.342,"babip":0.337,"xwoba":0.279,"team":"TB"},
+  {"fullName":"José Caballero","year":2026,"k_percent":22.6,"bb_percent":3.8,"obp":0.321,"babip":0.333,"xwoba":0.259,"team":"SEA"},
+  {"fullName":"Ben Rice","year":2026,"k_percent":26.3,"bb_percent":18.4,"obp":0.447,"babip":0.365,"xwoba":0.456,"team":"NYY"},
+  {"fullName":"Manny Machado","year":2026,"k_percent":19.3,"bb_percent":14.9,"obp":0.342,"babip":0.254,"xwoba":0.334,"team":"SD"},
+  {"fullName":"Casey Schmitt","year":2026,"k_percent":21.3,"bb_percent":4.5,"obp":0.348,"babip":0.339,"xwoba":0.369,"team":"SF"},
+  {"fullName":"Josh Bell","year":2026,"k_percent":17.5,"bb_percent":12.3,"obp":0.333,"babip":0.263,"xwoba":0.337,"team":"MIA"},
+  {"fullName":"Ernie Clement","year":2026,"k_percent":7.7,"bb_percent":0.9,"obp":0.316,"babip":0.336,"xwoba":0.272,"team":"TOR"},
+  {"fullName":"Nick Gonzales","year":2026,"k_percent":19.2,"bb_percent":5.1,"obp":0.364,"babip":0.405,"xwoba":0.332,"team":"PIT"},
+  {"fullName":"Sal Stewart","year":2026,"k_percent":18.0,"bb_percent":13.9,"obp":0.385,"babip":0.284,"xwoba":0.423,"team":"CIN"},
+  {"fullName":"Alex Bregman","year":2026,"k_percent":15.4,"bb_percent":11.0,"obp":0.331,"babip":0.271,"xwoba":0.328,"team":"BOS"},
+  {"fullName":"Trent Grisham","year":2026,"k_percent":18.9,"bb_percent":18.9,"obp":0.321,"babip":0.161,"xwoba":0.357,"team":"SD"},
+  {"fullName":"Brice Turang","year":2026,"k_percent":24.1,"bb_percent":18.1,"obp":0.391,"babip":0.323,"xwoba":0.402,"team":"MIL"}
+];
+
+// ==================== GRADE CALCULATION ====================
+players.forEach(p => {
+  const safe = (val, def) => (val != null && !isNaN(val)) ? val : def;
+  const xwobaNorm = (safe(p.xwoba, 0.320) - 0.320) / 0.035;
+  const obpNorm = (safe(p.obp, 0.320) - 0.320) / 0.040;
+  const bbNorm = (safe(p.bb_percent, 8.5) - 8.5) / 3.0;
+  const kNorm = (safe(p.k_percent, 22.0) - 22.0) / 5.0;
+  const babipNorm = (safe(p.babip, 0.300) - 0.300) / 0.030;
+  const score = 0.35*xwobaNorm + 0.15*obpNorm + 0.25*bbNorm - 0.25*kNorm + 0.10*babipNorm;
+  p.grade = Math.max(0, Math.min(100, 50 + 15 * score));
+});
+
+// ==================== CALCULATOR LOGIC ====================
+function calculateGrade(e) {
+  e.preventDefault();
+  const xwoba = parseFloat(document.getElementById('calc-xwoba').value);
+  const obp = parseFloat(document.getElementById('calc-obp').value);
+  const bb = parseFloat(document.getElementById('calc-bb').value);
+  const so = parseFloat(document.getElementById('calc-so').value);
+  const babip = parseFloat(document.getElementById('calc-babip').value);
+
+  if ([xwoba, obp, bb, so, babip].some(v => isNaN(v) || v < 0)) {
+    alert('Please fill in all fields with valid positive numbers.');
+    return;
+  }
+
+  const xwobaNorm = (xwoba - 0.320) / 0.035;
+  const obpNorm = (obp - 0.320) / 0.040;
+  const bbNorm = (bb - 8.5) / 3.0;
+  const kNorm = (so - 22.0) / 5.0;
+  const babipNorm = (babip - 0.300) / 0.030;
+  const score = 0.35*xwobaNorm + 0.15*obpNorm + 0.25*bbNorm - 0.25*kNorm + 0.10*babipNorm;
+  const grade = Math.max(0, Math.min(100, 50 + 15 * score));
+
+  let tier, tierClass;
+  if (grade >= 90) { tier = 'Elite'; tierClass = 'gc-elite'; }
+  else if (grade >= 80) { tier = 'Star'; tierClass = 'gc-star'; }
+  else if (grade >= 70) { tier = 'Above Average'; tierClass = 'gc-above'; }
+  else if (grade >= 55) { tier = 'Solid'; tierClass = 'gc-solid'; }
+  else if (grade >= 45) { tier = 'Average'; tierClass = 'gc-avg'; }
+  else { tier = 'Below Average'; tierClass = 'gc-below'; }
+
+  const breakdown = [
+    { label: 'xwOBA', weight: 0.35, val: xwobaNorm },
+    { label: 'OBP', weight: 0.15, val: obpNorm },
+    { label: 'BB%', weight: 0.25, val: bbNorm },
+    { label: 'SO%', weight: -0.25, val: kNorm },
+    { label: 'BABIP', weight: 0.10, val: babipNorm }
+  ];
+
+  const results = document.getElementById('calc-results');
+  results.classList.remove('hidden');
+  results.innerHTML = `
+    <div class="calc-grade-display ${tierClass}">${Math.round(grade)}</div>
+    <div class="calc-tier ${tierClass}">${tier} Hitter</div>
+    <div class="calc-breakdown">
+      ${breakdown.map(b => {
+        const contribution = (b.weight * b.val * 15).toFixed(1);
+        const sign = contribution >= 0 ? '+' : '';
+        return `
+          <div class="calc-breakdown-item">
+            <div class="calc-breakdown-label">${b.label} (×${b.weight})</div>
+            <div class="calc-breakdown-value">${sign}${contribution} pts</div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+    <p class="calc-note">Grade = 50 + 15 × (Weighted Score). Values centered on league average baselines. Positive scores indicate above-average traits.</p>
+  `;
+}
+
+function resetCalc() {
+  document.getElementById('calc-form').reset();
+  document.getElementById('calc-results').classList.add('hidden');
+}
+
+// ==================== LEADERBOARD LOGIC ====================
+let sortKey = 'grade'; let sortDir = -1; let yearFilter = 'all'; let pinnedPlayer = null;
+
+function renderLB() {
+  let data = players.filter(p => yearFilter === 'all' || p.year == yearFilter);
+  const search = document.getElementById('lb-search').value.toLowerCase().trim();
+  if (search) data = data.filter(p => p.fullName.toLowerCase().includes(search));
+
+  data.sort((a, b) => {
+    if (pinnedPlayer) { if (a.fullName === pinnedPlayer) return -1; if (b.fullName === pinnedPlayer) return 1; }
+    let va = a[sortKey] ?? a.grade; let vb = b[sortKey] ?? b.grade;
+    return sortDir * (va > vb ? 1 : va < vb ? -1 : 0);
+  });
+
+  const tbody = document.getElementById('lb-body'); tbody.innerHTML = '';
+  data.forEach((p, i) => {
+    const isPinned = p.fullName === pinnedPlayer;
+    const gClass = p.grade >= 90 ? 'gc-elite' : p.grade >= 80 ? 'gc-star' : p.grade >= 70 ? 'gc-above' : p.grade >= 55 ? 'gc-solid' : p.grade >= 45 ? 'gc-avg' : 'gc-below';
+    tbody.innerHTML += `
+      <tr ${isPinned ? 'pinned="true"' : ''}>
+        <td><strong>${i+1}</strong></td>
+        <td onclick="togglePin('${p.fullName.replace(/'/g,"\\'")}')">
+          <div class="td-player">
+            <span class="pin">${isPinned ? '📌' : '☆'}</span>
+            <div><div class="td-name">${p.fullName}</div><div class="td-team">${p.year} • ${p.team || '—'}</div></div>
+          </div>
+        </td>
+        <td class="td-grade ${gClass}">${Math.round(p.grade)}</td>
+        <td>${p.xwoba.toFixed(3)}</td><td>${p.obp.toFixed(3)}</td>
+        <td>${p.bb_percent.toFixed(1)}%</td><td>${p.k_percent.toFixed(1)}%</td><td>${p.babip.toFixed(3)}</td>
+      </tr>`;
+  });
+}
+
+function togglePin(name) { pinnedPlayer = pinnedPlayer === name ? null : name; renderLB(); }
+function setSort(key) {
+  if (sortKey === key) sortDir *= -1; else { sortKey = key; sortDir = key === 'grade' ? -1 : 1; }
+  document.getElementById('sort-indicator').textContent = sortDir === -1 ? '↓' : '↑';
+  renderLB();
+}
+function setYearFilter(yr, btn) {
+  yearFilter = yr;
+  document.querySelectorAll('.lb-filter-group button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active'); pinnedPlayer = null; renderLB();
+}
+
+// ==================== TAB SWITCHING ====================
+function showPage(pageId, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const target = document.getElementById('page-' + pageId);
+  if (target) target.classList.add('active');
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+window.onload = () => { renderLB(); };
+</script>
+</body>
+</html>
